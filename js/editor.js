@@ -108,7 +108,7 @@ function paint() {
   for (const [p, i] of visible()) {
     toPage(bc, p, i); bc.fillStyle = 'rgba(20,22,30,.16)'; bc.fillRect(2, 3, p.w, p.h);
     bc.save(); bc.beginPath(); bc.rect(0, 0, p.w, p.h); bc.clip();
-    const skip = xf && sel?.pid === p.id ? sel.ids : act?.cut && act.pid === p.id ? act.cut : textEd?.id && textEd.pid === p.id ? new Set([textEd.id]) : app.replay ? new Set(p.items.filter(i => i.at > app.replay.t && i.at < app.replay.end).map(i => i.id)) : null;
+    const skip = xf && sel?.pid === p.id ? sel.ids : act?.cut && act.pid === p.id ? act.cut : textEd?.id && textEd.pid === p.id ? new Set([textEd.id]) : null;
     if (moving && !skip) bc.drawImage(soft(p), 0, 0, p.w, p.h);
     else { const x = V.x - xs[i], y = V.y - tops[i]; K.drawPage(bc, p, skip, { x, y, X: x + W / V.z, Y: y + H / V.z }); }
     if (act?.pid === p.id && act.extra) for (const it of act.extra.values()) for (const s of it) K.drawItem(bc, s, K.isDark(p));
@@ -173,7 +173,7 @@ function placeBar() {
     bar.replaceChildren(one ? btn('text', 'แก้ข้อความ', () => editText(selected()[0], sel.pid)) : '',
       btn('claude', 'ถาม AI เรื่องที่เลือก', () => emit('ask')), btn('ball', 'เปลี่ยนสี', e => popover(e.currentTarget, h('div', { class: 'sw' }, [...COLORS, ...MARKS].map(c => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': c, onclick: () => mapSel('เปลี่ยนสี', i => i.t === 'img' ? i : { ...i, c }) }))))),
       btn('copy', 'ทำซ้ำ', () => paste(selected(), 24)), btn('cut', 'ตัด', () => copySel(true)), btn('trash', 'ลบ', removeSel),
-      btn('more', 'เพิ่มเติม', e => menu(e.currentTarget, [['copy', 'คัดลอก', () => copySel()], selected().some(i => i.at) && ['mic', 'ฟังเสียงตอนที่เขียน', () => emit('hear', Math.min(...selected().filter(i => i.at).map(i => i.at)))], ['star', 'เก็บเป็นชิ้นส่วน', () => emit('keep')], ['front', 'ไว้หน้าสุด', () => { const s = sel, p = S.pages.get(s.pid); tx('จัดลำดับ', () => setItems(s.pid, [...p.items.filter(i => !s.ids.has(i.id)), ...p.items.filter(i => s.ids.has(i.id))])); }], ['pages', 'ไว้หลังสุด', () => { const s = sel, p = S.pages.get(s.pid); tx('จัดลำดับ', () => setItems(s.pid, [...p.items.filter(i => s.ids.has(i.id)), ...p.items.filter(i => !s.ids.has(i.id))])); }]])));
+      btn('more', 'เพิ่มเติม', e => menu(e.currentTarget, [['copy', 'คัดลอก', () => copySel()], ['star', 'เก็บเป็นชิ้นส่วน', () => emit('keep')], ['front', 'ไว้หน้าสุด', () => { const s = sel, p = S.pages.get(s.pid); tx('จัดลำดับ', () => setItems(s.pid, [...p.items.filter(i => !s.ids.has(i.id)), ...p.items.filter(i => s.ids.has(i.id))])); }], ['pages', 'ไว้หลังสุด', () => { const s = sel, p = S.pages.get(s.pid); tx('จัดลำดับ', () => setItems(s.pid, [...p.items.filter(i => s.ids.has(i.id)), ...p.items.filter(i => !s.ids.has(i.id))])); }]])));
   }
   const p = S.pages.get(sel.pid), i = nbOf()?.pages.indexOf(sel.pid); if (!p || i < 0) { bar.hidden = true; return; }
   const b = K.union(selected()); bar.hidden = false; const bw = bar.offsetWidth, bh = bar.offsetHeight;
@@ -248,7 +248,7 @@ function down(e) {
 }
 const press = e => e.pointerType === 'pen' ? Math.max(.08, e.pressure || .5) : null;
 function begin(e, q) {
-  const w = world(q); if (!w) return; const { p, x, y } = w, o = T[T.tool]; act = { id: e.pointerId, pid: p.id, pen: e.pointerType === 'pen', sx: x, sy: y, q0: q, at: Date.now() };
+  const w = world(q); if (!w) return; const { p, x, y } = w, o = T[T.tool]; act = { id: e.pointerId, pid: p.id, pen: e.pointerType === 'pen', sx: x, sy: y, q0: q };
   if (sel && T.tool === 'lasso') {
     const b = K.union(selected()), s = world(q, sel.pid), hd = handles(b).find(k => Math.hypot(k.x - s.x, k.y - s.y) < 22 / V.z);
     if (hd || (s.x > b.x - 8 && s.y > b.y - 8 && s.x < b.x + b.w + 8 && s.y < b.y + b.h + 8)) { act = { ...act, pid: sel.pid, grab: hd?.k || 'move', b, sx: s.x, sy: s.y }; xf = {}; redraw(); placeBar(); return; }
@@ -318,7 +318,7 @@ function up(e) {
   if (a.item) {
     let it = a.item; if (it.t === 'stroke') { it = { ...it, p: K.thin(it.p) }; if (it.p.length === 3) it.p.push(it.p[0] + .4, it.p[1] + .4, it.p[2]); } else if (still && !a.snapped) return it.t === 'tape' ? tapAt(q) : undefined;
     if (it.t === 'stroke' && it.pen !== 'marker' && S.settings.scribble === 'on' && K.isScribble(it.p)) { const b = K.bounds(it), gone = new Set(p.items.filter(i => (i.t === 'stroke' || i.t === 'shape') && K.mostlyIn(i, b)).map(i => i.id)); if (gone.size) return tx('ขีดฆ่าเพื่อลบ', () => setItems(a.pid, p.items.filter(i => !gone.has(i.id)))); }
-    tx(TOOLS[T.tool], () => setItems(a.pid, [...p.items, { ...it, id: uid('i'), ...(app.rec ? { at: a.at } : {}) }]));
+    tx(TOOLS[T.tool], () => setItems(a.pid, [...p.items, { ...it, id: uid('i') }]));
   } else if (a.cut) { if (a.cut.size) tx('ลบด้วยยางลบ', () => setItems(a.pid, p.items.flatMap(i => a.cut.has(i.id) ? a.extra.get(i.id) || [] : [i]))); }
   else if (a.lasso && T.tool === 'ask') { // the loop is only a gesture: nothing is written on the page
     if (!still && a.lasso.length > 3) { emit('circle', { page: p, loop: a.lasso }); if (!T.ask.auto) inTouch(e, () => emit('circled', { focus: e.pointerType !== 'pen' })); } else toast('วงรอบสิ่งที่อยากถาม');

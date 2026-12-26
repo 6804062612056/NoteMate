@@ -37,7 +37,7 @@
     <button id="back" type="button" class="ib" aria-label="กลับไปคลังสมุด"></button><button id="list" type="button" class="ib" aria-label="ดูทุกหน้า"></button><button id="search" type="button" class="ib" aria-label="ค้นในสมุดนี้"></button>
     <div id="tabs" aria-label="สมุดที่เปิดอยู่"></div><button id="tab-add" type="button" class="ib" aria-label="เปิดสมุดอีกเล่ม"></button>
     <span id="warn" hidden>บันทึกไม่สำเร็จ กำลังลองใหม่</span>
-    <button id="mic" type="button" class="ib" aria-label="อัดเสียง"></button><button id="mark" type="button" class="ib" aria-label="คั่นหน้านี้"></button><button id="add" type="button" class="ib" aria-label="เพิ่มหน้า"></button><button id="more" type="button" class="ib" aria-label="เพิ่มเติม"></button><button type="button" class="pri ask-claude">AI</button>
+    <button id="mark" type="button" class="ib" aria-label="คั่นหน้านี้"></button><button id="add" type="button" class="ib" aria-label="เพิ่มหน้า"></button><button id="more" type="button" class="ib" aria-label="เพิ่มเติม"></button><button type="button" class="pri ask-claude">AI</button>
   </header>
   <div id="work"><div id="barbox"><nav id="rail" aria-label="เครื่องมือ"></nav><div id="undos"><button id="undo" type="button" class="ib" aria-label="ย้อนกลับ"></button><button id="redo" type="button" class="ib" aria-label="ทำซ้ำ"></button></div></div>
     <div id="stage"><aside id="pages" aria-label="หน้าทั้งหมด" hidden></aside><div id="desk"><div id="where"><button id="prev" type="button" aria-label="หน้าก่อน"></button><span id="pos"></span><button id="next" type="button" aria-label="หน้าถัดไป"></button><button id="zoom" type="button" aria-label="พอดีความกว้าง"></button></div></div></div></div>
@@ -45,7 +45,7 @@
 <aside id="claude" aria-label="AI" hidden></aside>
 <script type="module">
 import { icon, $ } from './js/ui.js';
-for (const [id, n] of Object.entries({ back: 'home', search: 'search', 'tab-add': 'plus', list: 'pages', undo: 'undo', redo: 'redo', mark: 'mark', add: 'addpage', more: 'more', mic: 'mic', prev: 'back', next: 'next' })) $('#' + id).append(icon(n));
+for (const [id, n] of Object.entries({ back: 'home', search: 'search', 'tab-add': 'plus', list: 'pages', undo: 'undo', redo: 'redo', mark: 'mark', add: 'addpage', more: 'more', prev: 'back', next: 'next' })) $('#' + id).append(icon(n));
 import './js/main.js';
 </script>
 </body>
