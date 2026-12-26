@@ -5,7 +5,16 @@
 - **ลองในเครื่อง**: `python3 -m http.server 8000` แล้วเปิด `http://localhost:8000`
 - **ขึ้นเว็บ**: วางทั้งโฟลเดอร์บนโฮสต์ static ที่เป็น HTTPS เช่น GitHub Pages แล้วบน iPad เปิดด้วย Safari กดแชร์ → เพิ่มไปยังหน้าจอโฮม
 - **AI**: เปิด ตั้งค่า เลือกเจ้าที่จะใช้ (Claude, Gemini, DeepSeek, OpenAI, OpenRouter หรือเจ้าอื่นที่ใช้รูปแบบ OpenAI Chat Completions) แล้วใส่ API key และกดตรวจคีย์ คีย์อยู่ใน localStorage ของเครื่องนั้นและส่งไปที่เจ้าของคีย์เท่านั้น ใครใช้เบราว์เซอร์เครื่องเดียวกันก็อ่านคีย์ได้ จึงควรตั้งวงเงินไว้ **ห้ามใส่คีย์ลงในไฟล์ของ repo นี้**
-- **ข้อมูล**: อยู่ใน IndexedDB ของเครื่อง สำรองได้ที่ ตั้งค่า → สำรองทุกเล่ม
+- **ข้อมูล**: อยู่ใน IndexedDB ของเครื่องเสมอ ถ้าล็อกอินด้วย Google สมุดจะซิงก์กับบัญชีผ่าน Supabase ด้วย เขียนออฟไลน์ได้แล้วค่อยซิงก์ สำรองได้ที่ ตั้งค่า → สำรองทุกเล่ม
+
+## ตั้งค่า Supabase (ล็อกอินและซิงก์)
+
+1. รัน `supabase/setup.sql` ใน SQL Editor ของโปรเจกต์ (รันซ้ำได้) ไฟล์นี้สร้างตาราง `records` ที่เก็บไฟล์ `notemate` และสิทธิ์ที่ให้แต่ละคนเห็นเฉพาะข้อมูลของตัวเอง
+2. Authentication → URL Configuration ใส่ที่อยู่เว็บทั้งใน Site URL และ Redirect URLs
+3. สร้าง OAuth client แบบ Web application ใน Google Cloud ใส่ redirect URI เป็น `https://<project>.supabase.co/auth/v1/callback` แล้วนำ Client ID กับ Client Secret ไปใส่ที่ Authentication → Providers → Google
+4. ใส่ Project URL และ publishable key ใน `js/config.js` ถ้าเว้นว่าง แอปจะเก็บสมุดในเครื่องอย่างเดียว
+
+ค่าใน `js/config.js` เปิดเผยได้ ห้ามใส่ secret key (service_role) หรือ Google client secret ใน repo
 
 ## ใช้งาน
 
@@ -26,7 +35,9 @@
 | `js/claude.js` | แผง AI หน้าตั้งค่าคีย์ และวงจรคุยกับ AI |
 | `js/chat.js` | เรียก Gemini, DeepSeek, OpenAI และเจ้าอื่นในรูปแบบ Chat Completions |
 | `js/editor.js` `js/ink.js` | หน้าเขียน การรับปากกา การวาด |
-| `js/store.js` | ข้อมูล undo และการบันทึก |
+| `js/store.js` | ข้อมูล undo และการบันทึกในเครื่อง |
+| `js/sync.js` `js/config.js` | ล็อกอิน Google ซิงก์กับ Supabase และรวมการแก้จากหลายเครื่อง |
+| `supabase/setup.sql` | ตารางและสิทธิ์ในฐานข้อมูล |
 | `js/audio.js` | อัดและเล่นเสียง |
 | `js/study.js` | การ์ดทบทวนและชิ้นส่วน |
 | `js/files.js` | นำเข้า/ส่งออก PDF รูป ไฟล์สำรอง |
@@ -35,4 +46,4 @@
 
 เมื่อแก้ไฟล์ ให้เปลี่ยน `V` ใน `sw.js` เพื่อให้เครื่องที่ติดตั้งไว้ได้รุ่นใหม่
 
-ไลบรารีใน `vendor/`: @anthropic-ai/sdk (MIT), pdf.js (Apache-2.0), perfect-freehand (MIT)
+ไลบรารีใน `vendor/`: @anthropic-ai/sdk (MIT), @supabase/supabase-js (MIT), pdf.js (Apache-2.0), perfect-freehand (MIT)

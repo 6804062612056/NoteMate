@@ -1,9 +1,10 @@
 // Screens: library, editor chrome, wiring.
-import { S, app, on, emit, boot, flush, saving, undo, redo, canUndo, canRedo, saveSettings } from './store.js';
+import { S, app, on, emit, boot, flush, saving, undo, redo, canUndo, canRedo, saveSettings, localBooks, moveLocal } from './store.js';
 import * as E from './editor.js';
 import * as K from './ink.js';
 import { C, run, library, importFiles, loadTabs, COVER_COLORS } from './commands.js';
 import * as AI from './claude.js';
+import * as Sync from './sync.js';
 import * as A from './audio.js';
 import * as D from './study.js';
 import * as Keys from './keys.js';
@@ -23,7 +24,8 @@ function drawSide() {
     h('button', { type: 'button', class: 'nav', onclick: async () => { const n = await askText('โฟลเดอร์ใหม่'); if (n) go('create_folder', { name: n, parent: filterOf() }); } }, icon('plus', 22), h('span', null, 'โฟลเดอร์ใหม่')), item('trash', 'ถังขยะ', { kind: 'trash' }, nb.length - live.length)),
     h('div', { class: 'foot' }, h('p', { id: 'saved' }, savedText()), h('button', { type: 'button', class: 'nav', onclick: prefs }, icon('gear', 22), h('span', null, 'ตั้งค่า'))));
 }
-const savedText = () => saving.temp ? 'บันทึกบนเครื่องนี้ไม่ได้ ข้อมูลจะหายเมื่อปิดหน้า' : ({ saved: 'บันทึกแล้ว', dirty: 'กำลังบันทึก…', error: 'บันทึกไม่สำเร็จ กำลังลองใหม่' })[saving.state] + ' · ' + saving.where;
+const savedText = () => saving.temp ? 'บันทึกบนเครื่องนี้ไม่ได้ ข้อมูลจะหายเมื่อปิดหน้า' : ({ saved: 'บันทึกแล้ว', dirty: 'กำลังบันทึก…', error: 'บันทึกไม่สำเร็จ กำลังลองใหม่' })[saving.state] + ' · ' + saving.where + (Sync.account() ? ' · ' + syncText() : '');
+const syncText = () => ({ busy: Sync.status.left ? `กำลังซิงก์ เหลือ ${Sync.status.left} รายการ` : 'กำลังซิงก์', ok: 'ซิงก์แล้ว', offline: 'ออฟไลน์ จะซิงก์เมื่อมีเน็ต', error: 'ซิงก์ไม่สำเร็จ จะลองใหม่', signin: 'ต้องล็อกอินใหม่เพื่อซิงก์' })[Sync.status.state] || '';
 const cover = n => h('div', { class: 'cover k-' + n.cover.k, style: `--c:${n.cover.c};--t:${lum(n.cover.c) > .55 ? '#16181f' : '#fff'}` }, h('b', null, n.name));
 const lum = c => { const v = c.length < 7 ? [...c.slice(1, 4)].map(x => parseInt(x + x, 16)) : [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return (v[0] * .299 + v[1] * .587 + v[2] * .114) / 255; };
 const ago = t => { const d = (Date.now() - t) / 6e4; return d < 1 ? 'เมื่อสักครู่' : d < 60 ? `${d | 0} นาทีก่อน` : d < 1440 ? `${d / 60 | 0} ชม.ก่อน` : new Date(t).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }); };
@@ -61,8 +63,21 @@ async function bookDialog(n) {
 const newBook = () => bookDialog();
 const quick = () => go('create_notebook', { name: 'โน้ตด่วน ' + new Date().toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), folder_id: filterOf(), paper: 'dots' });
 const newMenu = at => menu(at, [['all', 'สมุด', newBook], ['ball', 'โน้ตด่วน', quick], ['cards', 'ชุดการ์ดทบทวน', () => { library({ kind: 'decks' }); D.edit(null, go); }], ['folder', 'โฟลเดอร์', async () => { const n = await askText('โฟลเดอร์ใหม่'); if (n) go('create_folder', { name: n, parent: filterOf() }); }], ['down', 'นำเข้า PDF รูป หรือไฟล์สำรอง', () => imp(filterOf())]]);
+function accountForm() {
+  if (!Sync.enabled) return []; const me = Sync.account(), b = (t, f) => h('button', { type: 'button', class: 'sec', onclick: f }, t), say = h('small', { role: 'status', id: 'sync-say' }, me ? syncText() : 'เก็บสมุดไว้ในบัญชีและเปิดต่อได้จากเครื่องอื่น'), log = () => Sync.signIn().catch(e => toast(e.message));
+  return [h('p', null, 'บัญชี'), h('span', null, me ? me.email : 'ยังไม่ได้ล็อกอิน สมุดอยู่ในเครื่องนี้เท่านั้น'), h('div', { class: 'row' }, ...(me ? [Sync.status.state === 'signin' ? b('ล็อกอินใหม่', log) : b('ซิงก์ตอนนี้', async () => { say.textContent = 'กำลังซิงก์'; await flush(); await Sync.now(); say.textContent = syncText(); }), b('ออกจากระบบ', leave)] : [b('ล็อกอินด้วย Google', async () => { await flush(); log(); })])), say];
+}
+async function leave() {
+  await flush(); await Sync.now(); const n = Sync.status.left;
+  const v = await dialog('ออกจากระบบ?', h('p', null, n ? `ยังมี ${n} รายการที่ไม่ได้ส่งขึ้นบัญชี ถ้าลบสำเนาในเครื่องตอนนี้ รายการเหล่านั้นจะหาย` : 'สมุดทั้งหมดอยู่ในบัญชีแล้ว ถ้าใช้เครื่องร่วมกับคนอื่น ให้ลบสำเนาในเครื่องนี้ด้วย'), [['ยกเลิก', null], ...(n ? [] : [['ออกและลบสำเนา', 'forget']]), ['ออก เก็บสำเนาไว้', 'keep']]);
+  if (v) await Sync.signOut(v === 'forget');
+}
+async function offerMove() {
+  const n = await localBooks().catch(() => 0); if (!n) return;
+  if (await dialog('ย้ายสมุดเข้าบัญชี?', h('p', null, `เครื่องนี้มีสมุด ${n} เล่มที่ทำไว้ก่อนล็อกอิน ย้ายเข้าบัญชีแล้วจะเปิดได้จากทุกเครื่อง ถ้ายังไม่ย้าย สมุดจะอยู่ที่เดิมและเห็นเมื่อออกจากระบบ`), [['ยังไม่ย้าย', null], ['ย้าย', true]])) { toast('กำลังย้าย…'); await moveLocal().catch(e => { console.error(e); toast('ย้ายไม่ครบ ของเดิมยังอยู่ในเครื่อง ลองอีกครั้ง'); }); }
+}
 async function prefs() {
-  const tx = (v, t) => h('i', { class: 'tx' }, t), s = S.settings, f = h('div', { class: 'bookform' }, h('p', null, 'AI'), AI.keyForm(), h('p', null, 'นิ้วบนหน้ากระดาษ'), radios('finger', [['auto', 'เขียนได้ จนกว่าจะใช้ Apple Pencil'], ['draw', 'เขียนเสมอ'], ['scroll', 'เลื่อนหน้าเสมอ']], s.finger, (v, t) => h('i', { class: 'tx' }, t)), h('p', null, 'แป้นพิมพ์'), radios('keys', [['ipad', 'ของ iPad'], ['app', 'ในแอป (ใช้เมื่อของ iPad ไม่ขึ้น)']], Keys.active() ? 'app' : 'ipad', tx), h('p', null, 'เลื่อนหน้า'), radios('scroll', [['vertical', 'ขึ้นลง'], ['horizontal', 'ซ้ายขวา ทีละหน้า']], s.scroll, tx), h('p', null, 'แผง AI'), radios('ai_side', [['left', 'อยู่ซ้าย'], ['right', 'อยู่ขวา']], s.ai_side, tx), h('small', null, 'ลากขอบแผงเพื่อปรับความกว้าง'), h('p', null, 'ขีดฆ่าด้วยปากกาเพื่อลบ'), radios('scribble', [['off', 'ปิด'], ['on', 'เปิด']], s.scribble, tx), h('p', null, 'แถบเครื่องมือ'), radios('bar', [['top', 'บน'], ['left', 'ซ้าย'], ['right', 'ขวา']], s.bar, (v, t) => h('i', { class: 'tx' }, t)), h('p', null, 'สีของแอป'), radios('theme', [['auto', 'ตามเครื่อง'], ['light', 'สว่าง'], ['dark', 'มืด']], s.theme, (v, t) => h('i', { class: 'tx' }, t)),
+  const tx = (v, t) => h('i', { class: 'tx' }, t), s = S.settings, f = h('div', { class: 'bookform' }, ...accountForm(), h('p', null, 'AI'), AI.keyForm(), h('p', null, 'นิ้วบนหน้ากระดาษ'), radios('finger', [['auto', 'เขียนได้ จนกว่าจะใช้ Apple Pencil'], ['draw', 'เขียนเสมอ'], ['scroll', 'เลื่อนหน้าเสมอ']], s.finger, (v, t) => h('i', { class: 'tx' }, t)), h('p', null, 'แป้นพิมพ์'), radios('keys', [['ipad', 'ของ iPad'], ['app', 'ในแอป (ใช้เมื่อของ iPad ไม่ขึ้น)']], Keys.active() ? 'app' : 'ipad', tx), h('p', null, 'เลื่อนหน้า'), radios('scroll', [['vertical', 'ขึ้นลง'], ['horizontal', 'ซ้ายขวา ทีละหน้า']], s.scroll, tx), h('p', null, 'แผง AI'), radios('ai_side', [['left', 'อยู่ซ้าย'], ['right', 'อยู่ขวา']], s.ai_side, tx), h('small', null, 'ลากขอบแผงเพื่อปรับความกว้าง'), h('p', null, 'ขีดฆ่าด้วยปากกาเพื่อลบ'), radios('scribble', [['off', 'ปิด'], ['on', 'เปิด']], s.scribble, tx), h('p', null, 'แถบเครื่องมือ'), radios('bar', [['top', 'บน'], ['left', 'ซ้าย'], ['right', 'ขวา']], s.bar, (v, t) => h('i', { class: 'tx' }, t)), h('p', null, 'สีของแอป'), radios('theme', [['auto', 'ตามเครื่อง'], ['light', 'สว่าง'], ['dark', 'มืด']], s.theme, (v, t) => h('i', { class: 'tx' }, t)),
     h('div', { class: 'row' }, h('button', { type: 'button', class: 'sec', onclick: () => go('export', { format: 'backup', all: true }) }, 'สำรองทุกเล่ม')));
   f.addEventListener('change', e => e.target.name === 'keys' ? Keys.use(e.target.value === 'app') : e.target.name && go('update_settings', { [e.target.name]: e.target.value })); await dialog('ตั้งค่า', f, [['เสร็จ', true]]);
 }
@@ -123,10 +138,10 @@ async function start() {
   const act = { back: () => library(), 'tab-add': () => library(), search: e => findIn(e.currentTarget), undo: () => go('undo'), redo: () => go('redo'), add: e => addMenu(e.currentTarget), mark: () => go('update_page', { bookmark: !E.curPage().mark }), more: e => moreMenu(e.currentTarget), list: () => togglePages(), zoom: () => go('set_zoom', { zoom: 0 }), prev: () => go('go_to_page', { page: Math.max(1, app.page) }), next: () => go('go_to_page', { page: app.page + 2 }), mic: e => A.panel(e.currentTarget, go) };
   for (const k in act) $('#' + k).onclick = act[k]; for (const b of document.querySelectorAll('.ask-claude')) b.onclick = () => AI.toggle();
   E.mount($('#desk')); AI.mount($('#claude')); look();
-  try { await boot(); } catch (e) { console.error(e); $('#loading').replaceChildren(h('p', null, 'เปิดข้อมูลสมุดไม่ได้ ตรวจอินเทอร์เน็ตแล้วโหลดหน้าใหม่'), h('button', { type: 'button', class: 'pri', onclick: () => location.reload() }, 'โหลดใหม่')); return; }
-  $('#loading').remove(); loadTabs(); look(); drawAll();
+  let came = null; try { came = await boot(); } catch (e) { console.error(e); $('#loading').replaceChildren(h('p', null, 'เปิดข้อมูลสมุดไม่ได้ ตรวจอินเทอร์เน็ตแล้วโหลดหน้าใหม่'), h('button', { type: 'button', class: 'pri', onclick: () => location.reload() }, 'โหลดใหม่')); return; }
+  $('#loading').remove(); loadTabs(); look(); drawAll(); if (came === 'new') offerMove(); else if (came) toast(came);
   let q = 0; const soon = () => { if (!q) q = requestAnimationFrame(() => { q = 0; if (app.view === 'library') drawLibrary(); else { drawTop(); drawPages(); } }); };
-  on('nav', () => { closePop(); drawAll(); }); on('change', soon); on('history', () => app.view === 'editor' && drawTop()); on('tool', () => app.view === 'editor' && drawRail()); on('settings', look); on('replay', E.redraw); on('keep', () => D.keep(go)); on('rec', () => $('#mic').setAttribute('aria-pressed', String(!!app.rec))); on('saving', () => { const e = $('#saved'); if (e) e.textContent = savedText(); $('#warn').hidden = saving.state !== 'error'; });
+  on('nav', () => { closePop(); drawAll(); }); on('change', soon); on('change', ({ kind }) => { if (kind === 'notebooks' && app.view === 'editor' && !S.notebooks.has(app.nb)) library(); }); on('history', () => app.view === 'editor' && drawTop()); on('tool', () => app.view === 'editor' && drawRail()); on('settings', look); on('replay', E.redraw); on('keep', () => D.keep(go)); on('rec', () => $('#mic').setAttribute('aria-pressed', String(!!app.rec))); on('saving', () => { const e = $('#saved'); if (e) e.textContent = savedText(); $('#warn').hidden = saving.state !== 'error'; });
   let pg = -1; const n0 = () => E.curPage()?.id; on('view', () => { drawTop(); if (pg !== app.page) { pg = app.page; $('#pages').querySelectorAll('.th').forEach(t => t.dataset.id === n0() ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current')); } });
   on('pen', () => S.settings.finger === 'auto' && toast('พบ Apple Pencil แล้ว จากนี้นิ้วใช้เลื่อนหน้า'));
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', look); document.fonts?.addEventListener?.('loadingdone', () => { epoch++; });
