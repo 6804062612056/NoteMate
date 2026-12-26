@@ -253,4 +253,14 @@ export async function importFiles(files, { folder, progress } = {}) { // files c
   if (pics.length) { const id = addBook('รูปภาพ', folder, pics.map(() => ({}))); await open(id); for (let i = 0; i < pics.length; i++) await E.insertImage(pics[i], S.pages.get(S.notebooks.get(id).pages[i])); return; }
   if (last) await open(last);
 }
+// Pictures and PDFs as new pages of the open notebook, after the page in view, in the order chosen. The picture is the page itself, like a page of a PDF, so the pen writes on it and cannot move it.
+export async function filePages(files, progress) {
+  const id = app.nb, after = E.curPage()?.id, ps = [], bad = []; let i = 0, why;
+  for (const f of files) { i++; try {
+    if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) { for (const p of await F.importPdf(f, progress)) ps.push(newPage(id, { paper: { kind: 'blank', color: 'white' }, ...p })); continue; }
+    if (files.length > 1) progress?.(i, files.length); const { src, width, height } = await E.keepPicture(f, 2400), land = width > height, w = land ? 1414 : 1000; ps.push(newPage(id, { w, h: Math.round(lim(w * height / width, 200, 8000)), paper: { kind: 'blank', color: 'white' }, bg: src })); } catch (e) { console.error(e); why = e; bad.push(f.name); } }
+  const n = S.notebooks.get(id); if (!ps.length || !n) throw why || new Error('เปิดไฟล์นี้ไม่ได้'); const at = n.pages.indexOf(after) + 1 || n.pages.length;
+  tx('แทรกหน้าจากไฟล์', () => { ps.forEach(p => put('pages', p.id, p)); savePages(n, n.pages.toSpliced(at, 0, ...ps.map(p => p.id))); });
+  if (app.nb === id && app.view === 'editor') E.goTo(at); return { added: ps.length, bad };
+}
 function addBook(name, folder, ps) { const id = uid('nb'); markLoaded(id); const pages = ps.map(p => newPage(id, { paper: { kind: 'blank', color: 'white' }, ...p })); tx('นำเข้า', () => { pages.forEach(p => put('pages', p.id, p)); put('notebooks', id, { id, name, folder: folder || null, cover: { c: COVER_COLORS[S.notebooks.size % 8], k: 'band' }, pages: pages.map(p => p.id), fav: false, created: Date.now(), updated: Date.now(), trashed: null }); }); return id; }

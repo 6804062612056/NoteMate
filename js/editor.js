@@ -40,7 +40,7 @@ export function tune(name, opts) { if (!TOOLS[name]) throw new Error('ไม่�
 const GAP = 26, V = { x: 0, y: 0, z: 1 };
 let base, live, bc, lc, box, W = 0, H = 0, D = 1, moving = false, tops = [], xs = [], anim = null, maxW = 1000, need = true, liveNeed = false, settle = 0, penSeen = false, penAt = 0;
 export let sel = null; // {pid, ids:Set}
-const HOLD = 900, FADE = 900; let typeNow = null, clip = null, act = null, xf = null, textEd = null, laser = [], hover = null;
+const HOLD = 1000, FADE = 300; let typeNow = null, clip = null, act = null, xf = null, textEd = null, laser = [], hover = null;
 export const nbOf = () => S.notebooks.get(app.nb);
 export const pageAt = i => S.pages.get(nbOf()?.pages[i]);
 export const curPage = () => pageAt(app.page);
@@ -444,10 +444,14 @@ function tapAt(q) { // finger tap: peel tape, or select with the lasso tool
 function abort() { act = null; xf = null; clearTimeout(hold); redraw(); }
 function cancel(e) { pts.delete(e.pointerId); if (![...pts.values()].some(p => p.type === 'touch')) pinch = null; panAt = null; if (act?.id === e.pointerId) abort(); placeBar(); }
 
-export async function insertImage(blob, page = curPage()) {
+export async function keepPicture(blob, most = 1800) { // stores a picture, made smaller when it is large
   const im = await createImageBitmap(blob).catch(() => null); if (!im) throw new Error('เปิดรูปนี้ไม่ได้');
-  const k = Math.min(1, 1800 / Math.max(im.width, im.height)), cv = h('canvas'); cv.width = im.width * k; cv.height = im.height * k; cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
-  const src = await putAsset(await new Promise(r => cv.toBlob(r, /png|webp|gif/.test(blob.type) ? 'image/png' : 'image/jpeg', .88)));
+  const k = Math.min(1, most / Math.max(im.width, im.height)), cv = h('canvas'); cv.width = Math.max(1, im.width * k); cv.height = Math.max(1, im.height * k); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); im.close?.();
+  const b = await new Promise(r => cv.toBlob(r, /png|webp|gif/.test(blob.type) ? 'image/png' : 'image/jpeg', .88)), size = { width: cv.width, height: cv.height }; cv.width = 0; if (!b) throw new Error('เปิดรูปนี้ไม่ได้');
+  return { src: await putAsset(b), ...size };
+}
+export async function insertImage(blob, page = curPage()) {
+  const { src, ...cv } = await keepPicture(blob);
   const w = Math.min(page.w * .6, cv.width), hh = w * cv.height / cv.width, y = pageAt(app.page) === page ? Math.max(20, Math.min(page.h - hh - 20, V.y + H / V.z / 2 - tops[app.page] - hh / 2)) : 60;
   const it = { id: uid('i'), t: 'img', x: (page.w - w) / 2, y, w, h: hh, src }; tx('แทรกรูป', () => setItems(page.id, [...S.pages.get(page.id).items, it])); if (curPage()?.id === page.id) { setTool('lasso'); select([it.id], page.id); } return it;
 }

@@ -3,7 +3,7 @@ import { S, app, on, emit, put, boot, flush, saving, undo, redo, canUndo, canRed
 import * as E from './editor.js';
 import * as K from './ink.js';
 import { colorPanel } from './colors.js';
-import { C, ext, run, library, importFiles, loadTabs, COVER_COLORS } from './commands.js';
+import { C, ext, run, library, importFiles, filePages, loadTabs, COVER_COLORS } from './commands.js';
 import * as AI from './claude.js';
 import * as Talks from './talks.js';
 import * as Covers from './covers.js';
@@ -206,7 +206,11 @@ function drawPages() {
 let epoch = 0; const togglePages = v => { const el = $('#pages'); el.hidden = v == null ? !el.hidden : !v; drawPages(); el.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' }); };
 function pageMenu(at, id, i) { const p = S.pages.get(id), n = S.notebooks.get(app.nb).pages.length; if (!p) return; menu(at, [['mark', p.mark ? 'เอาที่คั่นออก' : 'คั่นหน้านี้', () => go('update_page', { page_id: id, bookmark: !p.mark })], ['text', 'ตั้งชื่อหน้า', async () => { const t = await askText('ชื่อหน้า', p.title); if (t != null) go('update_page', { page_id: id, title: t }); }], ['copy', 'ทำสำเนา', () => go('duplicate_page', { page_id: id })], i > 0 && ['undo', 'เลื่อนขึ้น', () => go('move_page', { page_id: id, to: i })], i < n - 1 && ['redo', 'เลื่อนลง', () => go('move_page', { page_id: id, to: i + 2 })], ['trash', 'ลบหน้า', () => go('delete_pages', { page_ids: [id] }), true]]); }
 const paperGrid = f => h('div', { class: 'papers' }, Object.entries(K.PAPERS).map(([k, t]) => h('button', { type: 'button', onclick: () => { closePop(); f(k); } }, paperPic(k, E.curPage()?.paper.color), t)));
-const addMenu = at => popover(at, h('div', { class: 'optsbox' }, h('b', null, 'เพิ่มหน้าหลังหน้านี้'), paperGrid(k => go('add_pages', { paper: k }))));
+const addMenu = at => popover(at, h('div', { class: 'optsbox' }, h('b', null, 'เพิ่มหน้าหลังหน้านี้'), paperGrid(k => go('add_pages', { paper: k })), h('button', { type: 'button', class: 'sec wide', onclick: () => { closePop(); addFiles(); } }, icon('img', 20), 'แทรกจากรูปหรือ PDF')));
+async function addFiles() {
+  const l = await pick('image/*,application/pdf,.pdf', true); if (!l.length) return; E.commitText();
+  try { const { added, bad } = await filePages(l, (a, b) => toast(`กำลังเพิ่ม ${a} จาก ${b}`)); toast(bad.length ? `เพิ่ม ${added} หน้า เปิดไม่ได้ ${bad.length} ไฟล์` : `เพิ่ม ${added} หน้าแล้ว`); } catch (e) { console.error(e); toast(e.message); }
+}
 function moreMenu(at) {
   menu(at, [['fit', 'พอดีความกว้าง', () => go('set_zoom', { zoom: 0 })], ['all', 'เปลี่ยนกระดาษหน้านี้', () => popover($('#more'), h('div', { class: 'optsbox' }, h('b', null, 'กระดาษของหน้านี้'), paperGrid(k => go('update_page', { paper: k })), h('div', { class: 'seg' }, [['white', 'ขาว'], ['yellow', 'เหลือง'], ['dark', 'ดำ']].map(([v, t]) => h('button', { type: 'button', onclick: () => { closePop(); go('update_page', { paper_color: v }); } }, t)))))], E.hasClip() && ['paste', 'วาง', () => E.paste()], ['share', 'ส่งออกทั้งเล่มเป็น PDF', () => go('export', { format: 'pdf' })], ['img', 'ส่งออกหน้านี้เป็นรูป', () => go('export', { format: 'png' })], ['down', 'ไฟล์สำรองของเล่มนี้', () => go('export', { format: 'backup' })], ['gear', 'ตั้งค่า', prefs], ['trash', 'ลบทุกอย่างบนหน้านี้', () => go('delete_items', { kind: 'all' }), true]]);
 }
