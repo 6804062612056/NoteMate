@@ -121,7 +121,7 @@ async function prefs(first) {
     write: ['ball', 'การเขียน', () => [group('นิ้วและปากกา', one('นิ้วบนหน้ากระดาษ', 'อัตโนมัติ คือเขียนได้จนกว่าจะใช้ Apple Pencil', pickOne('finger', [['auto', 'อัตโนมัติ'], ['draw', 'เขียน'], ['scroll', 'เลื่อนหน้า']])), line('ขีดฆ่าเพื่อลบ', 'ใช้ปากกาขีดทับลายมือไปมาเพื่อลบ', h('input', { type: 'checkbox', role: 'switch', class: 'switch', name: 'scribble', checked: s.scribble === 'on' }))),
       group('หน้าและแป้นพิมพ์', one('เลื่อนหน้า', null, pickOne('scroll', [['vertical', 'ขึ้นลง'], ['horizontal', 'ซ้ายขวา']])), one('แป้นพิมพ์', 'เลือกในแอปเมื่อแป้นพิมพ์ของ iPad ไม่ขึ้น', pickOne('keys', [['ipad', 'ของ iPad'], ['app', 'ในแอป']], Keys.active() ? 'app' : 'ipad')))]],
     look: ['shape', 'หน้าตา', () => [group(null, wide('สีของแอป', null, pickOne('theme', [['auto', 'ตามเครื่อง'], ['light', 'สว่าง'], ['dark', 'มืด']], undefined, scene(Shot.themeShot))), wide('แถบเครื่องมือ', null, pickOne('bar', [['top', 'บน'], ['left', 'ซ้าย'], ['right', 'ขวา']], undefined, scene(v => Shot.barShot(v, shade())))))]],
-    data: ['down', 'ข้อมูล', () => [group(null, one('ที่เก็บสมุด', saving.where || 'หน้านี้เท่านั้น'), one('สำรองทุกเล่ม', 'ได้ไฟล์เดียวที่นำกลับเข้ามาได้ ไม่มี API key อยู่ในไฟล์', h('button', { type: 'button', class: 'sec', onclick: () => go('export', { format: 'backup', all: true }) }, 'บันทึกไฟล์')))]],
+    data: ['down', 'ข้อมูล', () => [group(null, one('ที่เก็บสมุด', saving.where || 'หน้านี้เท่านั้น'), one('สำรองทุกเล่ม', 'ได้ไฟล์เดียวที่นำกลับเข้ามาได้ ไม่มี API key อยู่ในไฟล์', h('button', { type: 'button', class: 'sec', onclick: () => go('export', { format: 'backup', all: true }) }, 'บันทึกไฟล์')), one('รุ่นของแอป', VERSION, versionRow()))]],
   };
   if (typeof first === 'string') tab = first; if (!parts[tab]) tab = 'write'; const pane = h('div', { class: 'pane' }), nav = h('nav', { 'aria-label': 'หมวดการตั้งค่า' });
   const draw = () => { nav.replaceChildren(...Object.entries(parts).map(([k, [ic, t]]) => h('button', { type: 'button', class: 'nav', 'data-k': k, 'aria-current': k === tab ? 'true' : null, onclick: () => { tab = k; draw(); } }, icon(ic, 22), h('span', null, t)))); pane.replaceChildren(h('h3', { class: 'top' }, parts[tab][1]), ...parts[tab][2]()); pane.scrollTop = 0; };
@@ -203,15 +203,28 @@ addEventListener('keydown', e => {
   else if (!m) { const t = { p: E.T.last, h: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', v: 'hand', q: 'ask' }[k]; if (t) go('set_tool', { tool: t }); }
 });
 addEventListener('beforeunload', () => { flush(); });
+const VERSION = '13.10'; // the version that is running, shown in the settings. The same number as V in sw.js
+let swap = null, seek = null; // swap: opens the new version that is ready. seek: asks the site for one
+function versionRow() {
+  const b = h('button', { type: 'button', class: 'sec', onclick: async () => {
+    if (swap) return swap(); if (!seek) return location.reload(); b.disabled = true; b.textContent = 'กำลังเช็ก';
+    let found = null; try { found = await seek(); } catch { } b.disabled = false; b.textContent = swap ? 'เปิดรุ่นใหม่' : 'เช็กรุ่นใหม่'; if (!swap) toast(found === null ? 'เช็กไม่ได้ ลองใหม่เมื่อมีอินเทอร์เน็ต' : found ? 'กำลังโหลดรุ่นใหม่ ลองกดอีกครั้ง' : 'เป็นรุ่นล่าสุดแล้ว');
+  } }, swap ? 'เปิดรุ่นใหม่' : 'เช็กรุ่นใหม่'); return b;
+}
 // Only after start(): a reload while a sign-in is being finished would lose it. (#sw turns this on for tests on localhost.)
 start().finally(() => { if (!window.claude?.use && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hash === '#sw')) installed(); });
 // Opens fast from a stored copy, and moves to a new version by itself: at once in the library just after opening, otherwise when the person taps the note.
 async function installed() {
-  const had = !!navigator.serviceWorker.controller, t0 = performance.now(); let told = false;
+  let had = !!navigator.serviceWorker.controller; const t0 = performance.now();
   navigator.serviceWorker.addEventListener('controllerchange', async () => {
-    if (!had || told) return; told = true; const swap = async () => { await flush(); location.reload(); }; if (closed()) return swap();
+    if (!had) { had = true; return; } if (swap) return; swap = async () => { await flush(); location.reload(); }; if (closed()) return swap();
     if (performance.now() - t0 < 10000 && app.view === 'library' && !document.querySelector('dialog') && $('#claude').hidden) return swap();
     document.body.append(h('button', { type: 'button', id: 'newver', onclick: swap }, 'มีเวอร์ชันใหม่ แตะเพื่อเปิด'));
   });
-  try { const r = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }); let last = Date.now(); document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 300000) { last = Date.now(); r.update().catch(() => {}); } }); } catch (e) { console.warn(e); }
+  try { const r = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }); let last = Date.now();
+    // true: a new version was found, and it has had time to get ready
+    seek = async () => { last = Date.now(); await r.update(); const w = r.installing || r.waiting; if (!w) return !!swap; for (let i = 0; i < 100 && !swap; i++) await new Promise(q => setTimeout(q, 200)); return true; };
+    const check = gap => { if (!document.hidden && !swap && Date.now() - last > gap) seek().catch(() => {}); }; // on coming back to the app, and now and then while it stays open
+    document.addEventListener('visibilitychange', () => check(60000)); addEventListener('focus', () => check(60000)); setInterval(() => check(300000), 60000);
+  } catch (e) { console.warn(e); }
 }
