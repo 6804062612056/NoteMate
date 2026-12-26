@@ -23,6 +23,13 @@ export async function ready(p, whole) { // whole: stop rather than give out a pa
 }
 export async function pageBlob(p, scale = 2, type = 'image/png', only, whole) { await ready(p, whole); return toBlob(K.pageCanvas(p, scale, only), type, .9); }
 
+// A page as the AI sees it: one pixel is one page unit, so a place read from the picture can be used as it is.
+// Services shrink pictures above 2576 pixels or 4784 squares of 28 pixels, which would move every place, so a very long page is shrunk here and the scale is told.
+export async function pageShot(p) {
+  let k = 1; while (k > .1 && (Math.max(p.w, p.h) * k > 2570 || Math.ceil(p.w * k / 28) * Math.ceil(p.h * k / 28) > 4784)) k -= .02; k = Math.round(k * 100) / 100;
+  return { blob: await pageBlob(p, k, 'image/jpeg'), note: k === 1 ? `${p.w} x ${p.h} pixels; one pixel is one page unit, so pixel positions are page coordinates` : `shrunk; page coordinates are pixel positions divided by ${k}` };
+}
+
 // A small PDF writer: one JPEG per page keeps handwriting and Thai text exactly as seen.
 export async function exportPdf(pages, onProgress) {
   const enc = new TextEncoder(), parts = [], at = []; let len = 0, n = 0;

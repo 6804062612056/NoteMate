@@ -21,6 +21,21 @@ function file(id, load) {
 }
 function tidy() { for (const [id, f] of files) { if (files.size <= KEEP) return; if (f.busy) continue; files.delete(id); f.p.then(d => d.close(), () => {}); } }
 
+// The text of a page in pieces, each with its box in page units. w: how wide the page is in the app.
+const texts = new Map();
+export async function textOf(ref, load, w) {
+  const was = texts.get(ref); if (was) return was; const [id, n] = ref.split('#'), f = file(id, load), o = []; f.busy++;
+  try {
+    const { doc } = await f.p, pg = await doc.getPage(+n), vp = pg.getViewport({ scale: w / pg.getViewport({ scale: 1 }).width }), [a, b, c, d, e, g] = vp.transform;
+    for (const { str, transform: t, width } of (await pg.getTextContent()).items) {
+      if (!str?.trim()) continue; const L = Math.hypot(t[0], t[1]) || 1, H = Math.hypot(t[2], t[3]) || L, ux = t[0] / L, uy = t[1] / L, vx = t[2] / H, vy = t[3] / H, X = [], Y = [];
+      for (const [i, j] of [[0, -.22], [width, -.22], [0, .85], [width, .85]]) { const x = t[4] + ux * i + vx * H * j, y = t[5] + uy * i + vy * H * j; X.push(a * x + c * y + e); Y.push(b * x + d * y + g); }
+      const x = Math.min(...X), y = Math.min(...Y); o.push({ s: str, x, y, w: Math.max(...X) - x, h: Math.max(...Y) - y });
+    }
+  } finally { f.busy--; tidy(); }
+  if (texts.size > 30) texts.delete(texts.keys().next().value); texts.set(ref, o); return o;
+}
+
 // One page is drawn at a time, the page asked for last first: while the person scrolls fast, that is the page in view.
 const line = []; let drawing = false;
 export const dropped = Symbol('dropped');

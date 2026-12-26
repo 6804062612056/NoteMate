@@ -96,7 +96,7 @@ function lost(dirs) { // notebook -> its folders that are in Drive's trash. n.bi
 }
 function startDrive() {
   if (!Sync.account() || saving.temp) return;
-  on('change', ({ kind, id }) => { if (kind === 'notebooks') S.notebooks.has(id) ? Drive.touched(id) : Drive.dropped(id); else if (kind === 'pages') Drive.touched(S.pages.get(id)?.nb); else if (kind === 'recs') Drive.touched(S.recs.get(id)?.nb); });
+  on('change', ({ kind, id }) => { if (kind === 'notebooks') { if (S.notebooks.has(id)) Drive.touched(id); else { Drive.dropped(id); Talks.dropBook(id); } } else if (kind === 'pages') Drive.touched(S.pages.get(id)?.nb); else if (kind === 'recs') Drive.touched(S.recs.get(id)?.nb); });
   Drive.begin({
     books: () => [...S.notebooks.values()].filter(n => !n.trashed).map(n => n.id), name: id => { const n = S.notebooks.get(id); return n && !n.trashed ? n.name : null; }, state: id => { const n = S.notebooks.get(id); return !n ? 'gone' : n.trashed ? 'trash' : 'live'; }, used: F.usedFiles, files: F.filesOfBook, resend: async ids => { await resend(ids); Sync.retryFiles(); }, lost, before: async () => { await flush(); await Sync.now(); }, note: id => F.backup([id], false, true),
     status: () => { const e = $('#drive-say'), r = $('#redrive'); if (e) e.textContent = driveText(); if (r) r.hidden = Drive.status.state !== 'expired'; },
@@ -222,7 +222,7 @@ addEventListener('keydown', e => {
   else if (!m) { const t = { p: E.T.last, h: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', v: 'hand', q: 'ask' }[k]; if (t) go('set_tool', { tool: t }); }
 });
 addEventListener('beforeunload', () => { flush(); });
-const VERSION = '13.17'; // the version that is running, shown in the settings. The same number as V in sw.js
+const VERSION = '13.19'; // the version that is running, shown in the settings. The same number as V in sw.js
 let swap = null, seek = null; // swap: opens the new version that is ready. seek: asks the site for one
 function versionRow() {
   const b = h('button', { type: 'button', class: 'sec', onclick: async () => {

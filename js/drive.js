@@ -162,13 +162,17 @@ async function bin(nb, gone) {
   keep(o => { delete o.unused?.[nb]; if (hooks.state(nb) === 'gone') delete o.gone?.[nb]; });
 }
 // ---------- AI chats: js/talks.js decides what goes where ----------
+const CHAT = 'แชต AI - ';
+export const chatName = n => (n.startsWith(CHAT) ? n.slice(CHAT.length) : n).replace(/\.json$/, '');
 export const chats = {
-  list: () => find(`(${has('nmKind', 'chat')} or ${has('nmKind', 'chats')})`, 'id,name,trashed,parents,appProperties'), // the ones in the trash too
+  list: () => find('(' + ['chat', 'chats', 'dir'].map(k => has('nmKind', k)).join(' or ') + ')', 'id,name,trashed,parents,appProperties'), // with the folders of the notebooks, and the ones in the trash too
   get: async id => (await call(`${API}/${id}?alt=media`)).json(), bin: toBin,
-  async put(fid, { id, name, rev, at }, text) {
-    const meta = { name: tidy(name) + '.json', mimeType: 'application/json', appProperties: { nmKind: 'chat', nmChat: id, nmRev: rev, nmAt: String(at) } }, blob = new Blob([text], { type: 'application/json' });
-    for (let again = 0; ; again++) try { const dir = await folder('chats', 'แชต AI', root), f = await send(fid, fid ? meta : { ...meta, parents: [dir] }, blob); if (!f.trashed) return { fid: f.id, dir }; if (again) throw fail('error', 'the folder is in the trash'); fid = null; folders = {}; }
-    catch (e) { if (e.code !== 'gone' || again) throw e; fid = null; folders = {}; }
+  // nb: the notebook it belongs to, whose folder is `home`. Null: that folder is not there yet, so the notebook is sent first.
+  async put(fid, { id, name, rev, at, nb, home }, text) {
+    if (nb && !home) { if (hooks?.state(nb) === 'live' && !mine()?.todo[nb]) touched(nb); return null; }
+    const meta = { name: CHAT + tidy(name) + '.json', mimeType: 'application/json', appProperties: { nmKind: 'chat', nmChat: id, nmRev: rev, nmAt: String(at), ...(nb && { nmIn: nb }) } }, blob = new Blob([text], { type: 'application/json' });
+    for (let again = 0; ; again++) try { const dir = nb ? home : await folder('chats', 'แชต AI', root), f = await send(fid, fid ? meta : { ...meta, parents: [dir] }, blob); if (!f.trashed) return { fid: f.id, dir }; if (nb && !fid) return null; if (again) throw fail('error', 'the folder is in the trash'); fid = null; folders = {}; }
+    catch (e) { if (e.code !== 'gone' || again) throw e; if (nb && !fid) return null; fid = null; folders = {}; }
   },
 };
 export const copies = async () => (await list({ nmKind: 'note' }, 'id,name,modifiedTime,size')).map(f => ({ id: f.id, name: f.name.replace(/\.notemate$/, ''), at: Date.parse(f.modifiedTime), size: +f.size }));

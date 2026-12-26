@@ -134,6 +134,10 @@ function runs(i) {
   const L = layout(i); if (L.runs) return L.runs; mctx.font = fontOf(i);
   return L.runs = L.lines.flatMap((t, k) => { const w = Math.min(i.w, mctx.measureText(t).width); return t.trim() ? [{ x: i.align === 'center' ? (i.w - w) / 2 : i.align === 'right' ? i.w - w : 0, y: k * L.lh, w }] : []; });
 }
+export function textRuns(i) { // each line of a text box or sticky, with its place on the page
+  const L = layout(i), W = i.w - L.pad * 2; mctx.font = fontOf(i);
+  return L.lines.flatMap((s, k) => { if (!s.trim()) return []; const w = Math.min(W, mctx.measureText(s).width), l = L.pad + (i.align === 'center' ? (W - w) / 2 : i.align === 'right' ? W - w : 0), t = L.pad + k * L.lh + i.size * .15, e = t + i.size * 1.2, o = place(i, [[l, t], [l + w, t], [l + w, e], [l, e]]), xs = o.map(q => q[0]), ys = o.map(q => q[1]), x = Math.min(...xs), y = Math.min(...ys); return [{ s, x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }]; });
+}
 function visible(i) { // like bounds, but only as wide as the words
   const r = i.t === 'text' ? runs(i) : []; if (!r.length) return bounds(i); const l = Math.min(...r.map(a => a.x)), e = Math.max(...r.map(a => a.x + a.w)), h = layout(i).h, o = place(i, [[l, 0], [e, 0], [e, h], [l, h]]), xs = o.map(q => q[0]), ys = o.map(q => q[1]), x = Math.min(...xs), y = Math.min(...ys);
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
