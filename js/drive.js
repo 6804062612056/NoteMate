@@ -34,8 +34,10 @@ async function call(url, o = {}) {
   if (r.status === 403) { if (/accessNotConfigured|SERVICE_DISABLED/.test(said)) throw fail('noapi'); if (/ACCESS_TOKEN_SCOPE_INSUFFICIENT|insufficientPermissions/.test(said)) { dropPass(); throw fail('scope'); } if (/storageQuotaExceeded/.test(said)) throw fail('quota'); }
   throw fail(r.status === 404 ? 'gone' : 'error', 'Drive ' + r.status);
 }
-const list = async (props, fields = 'id,name,appProperties') => {
-  const q = [...Object.entries(props).map(([k, v]) => `appProperties has { key='${k}' and value='${v}' }`), 'trashed = false'].join(' and '), out = []; let page = '';
+const has = (k, v) => `appProperties has { key='${k}' and value='${v}' }`;
+const list = (props, fields = 'id,name,appProperties') => find([...Object.entries(props).map(p => has(...p)), 'trashed = false'].join(' and '), fields);
+const find = async (q, fields) => {
+  const out = []; let page = '';
   do { const r = await (await call(`${API}?${new URLSearchParams({ q, fields: `nextPageToken,files(${fields})`, orderBy: 'modifiedTime desc', pageSize: '200', ...(page && { pageToken: page }) })}`)).json(); out.push(...r.files); page = r.nextPageToken; } while (page); return out;
 };
 const tidy = n => n.replace(/[\/\\\u0000-\u001f]/g, '-').trim() || 'สมุด';
@@ -71,7 +73,7 @@ export function begin(h) {
 export const rescan = () => keep(o => { o.all = true; }); // look at every notebook when the app opens next
 export function touched(nb) { if (!nb || !on()) return; last = Date.now(); keep(o => { o.todo[nb] = (o.todo[nb] || 0) + 1; }); if (running) return; if (!pass()) return status.state === 'scope' || say('expired'); if (['ok', 'wait'].includes(status.state)) say('wait'); plan(QUIET); }
 const plan = ms => { clearTimeout(timer); timer = setTimeout(() => now(), ms); };
-export function back() { if (on() && pass() && Object.keys(mine().todo).length) plan(Math.max(2000, QUIET - (Date.now() - last))); }
+export function back() { if (on() && pass() && !running) plan(Object.keys(mine().todo).length ? Math.max(2000, QUIET - (Date.now() - last)) : 1500); } // with nothing to send, it still looks for folders thrown away in Drive
 export function now(asked) {
   if (!on() || !hooks) return Promise.resolve(status.state); clearTimeout(timer); if (running) return running;
   if (!pass()) { if (status.state !== 'scope') say('expired'); return Promise.resolve(status.state); }
@@ -79,7 +81,7 @@ export function now(asked) {
   return running = (navigator.locks ? navigator.locks.request('nm-drive', { ifAvailable: true }, l => l && job()) : job()).then(() => status.state).finally(() => { running = null; if (on() && pass() && Object.keys(mine().todo).length) plan(['wait', 'busy'].includes(status.state) ? QUIET : slow); });
 }
 async function round(asked) {
-  const from = Date.now(), still = () => { if (!asked && last > from) throw fail('paused'); }; say('busy'); await hooks.before(); let bad = null;
+  const from = Date.now(), still = () => { if (!asked && last > from) throw fail('paused'); }; say('busy'); await hooks.before(); await thrown(); let bad = null;
   for (const [nb, n] of Object.entries(mine()?.todo || {})) {
     still(); if (!asked && next.get(nb) > Date.now()) continue;
     try { await save(nb, still); } catch (e) { if (['paused', 'expired', 'scope', 'noapi', 'quota', 'offline'].includes(e.code)) throw e; bad = e; continue; }
@@ -87,14 +89,25 @@ async function round(asked) {
   }
   if (bad) throw bad; if (!on()) return; status.at = Date.now(); say(Object.keys(mine().todo).length ? 'wait' : 'ok');
 }
+// A notebook whose folder the person threw away in Drive goes to the app's own trash. A folder that cannot be found at all counts only
+// while the NoteMate folder this device knew is still there: otherwise everything may just be out of reach, for example after the permission was taken away and given again.
+async function thrown() {
+  const l = await find('(' + ['dir', 'root', 'files'].map(k => has('nmKind', k)).join(' or ') + ')', 'id,trashed,appProperties'), out = new Set(l.filter(f => f.trashed).map(f => f.id)), live = new Set(l.filter(f => !f.trashed).map(f => f.appProperties.nmBook)), lost = new Map();
+  for (const k of ['root', 'files']) if (folders[k] && out.has(await folders[k].catch(() => 0))) delete folders[k]; // nothing new may go into a folder that is in the trash
+  for (const f of l) { const nb = f.appProperties.nmBook; if (f.trashed && nb && !live.has(nb)) lost.set(nb, [...lost.get(nb) || [], f.id]); }
+  const was = mine()?.seen || {}, root = l.find(f => f.id === was.root && !f.trashed), all = new Set(l.map(f => f.id)), seen = { root: (root || l.find(f => !f.trashed && f.appProperties.nmKind === 'root'))?.id, dirs: {} };
+  if (root) for (const [nb, id] of Object.entries(was.dirs)) if (!live.has(nb) && !lost.has(nb) && !all.has(id) && hooks.name(nb) != null) try { seen.dirs[nb] = id; await call(`${API}/${id}?fields=id`); } catch (e) { if (e.code !== 'gone') throw e; lost.set(nb, [id]); }
+  for (const f of l) if (!f.trashed && f.appProperties.nmBook) seen.dirs[f.appProperties.nmBook] = f.id;
+  if (lost.size) hooks.lost(lost); keep(o => { o.seen = seen; });
+}
 const digest = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join('');
 async function save(nb, still) {
-  if (hooks.name(nb) == null) return; // deleted here: what is in Drive stays
+  if (hooks.name(nb) == null) return; // deleted or in the trash here: what is in Drive stays
   const name = tidy(hooks.name(nb));
   const note = new Blob([await hooks.note(nb)], { type: 'application/json' }), hash = await digest(note); still();
   for (let again = 0; ; again++) try {
     const have = Object.fromEntries((await list({ nmBook: nb })).reverse().map(f => [f.appProperties.nmKind, f])); let dir = have.dir?.id; // another device may have sent this already
-    if (!dir) dir = await makeDir(name, await root(), { nmKind: 'dir', nmBook: nb }); else if (have.dir.name !== name) await call(`${API}/${dir}`, json('PATCH', { name }));
+    if (!dir) { const top = await root(); dir = await makeDir(name, top, { nmKind: 'dir', nmBook: nb }); keep(o => { if (o.seen) { o.seen.root ||= top; o.seen.dirs[nb] = dir; } }); } else if (have.dir.name !== name) await call(`${API}/${dir}`, json('PATCH', { name }));
     const f = have.note, file = name + '.notemate'; if (f && f.appProperties.nmHash === hash && f.name === file) return; still();
     await send(f?.id, { name: file, mimeType: note.type, appProperties: { nmKind: 'note', nmBook: nb, nmHash: hash }, ...(!f && { parents: [dir] }) }, note); next.set(nb, Date.now() + note.size / 100); // 10 more seconds of rest for each MB
     return;

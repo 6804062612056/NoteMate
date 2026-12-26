@@ -1,5 +1,5 @@
 // Screens: library, editor chrome, wiring.
-import { S, app, on, emit, boot, flush, saving, undo, redo, canUndo, canRedo, saveSettings, localBooks, moveLocal, image } from './store.js';
+import { S, app, on, emit, put, boot, flush, saving, undo, redo, canUndo, canRedo, saveSettings, localBooks, moveLocal, image } from './store.js';
 import * as E from './editor.js';
 import * as K from './ink.js';
 import { C, run, library, importFiles, loadTabs, COVER_COLORS } from './commands.js';
@@ -86,14 +86,19 @@ async function fromDrive() {
   if (!await dialog('นำสมุดกลับจาก Drive', f, [['ยกเลิก', null], ['นำกลับ', true]])) return; const pickd = [...f.querySelectorAll(':checked')].map(i => l[i.value]); let n = 0;
   for (const x of pickd) try { toast(`กำลังนำกลับ ${x.name}`); n += await F.restore(await Drive.fetchCopy(x.id)); } catch (e) { console.error(e); toast(`นำ ${x.name} กลับไม่สำเร็จ`); return; } if (n) toast(`นำกลับแล้ว ${n} เล่ม`);
 }
+function lost(dirs) { // notebook -> its folders that are in Drive's trash. n.bin remembers them, so that a notebook taken out of the trash here stays out.
+  const l = [...dirs].map(([id, d]) => [S.notebooks.get(id), d]).filter(([n, d]) => n && !n.trashed && !(app.view === 'editor' && app.nb === n.id) && d.some(x => !n.bin?.includes(x))); if (!l.length) return;
+  for (const [n, d] of l) put('notebooks', n.id, { ...n, trashed: Date.now(), bin: d });
+  toast(l.length > 1 ? `ย้ายสมุด ${l.length} เล่มไปถังขยะ เพราะถูกลบใน Google Drive` : `ย้าย "${l[0][0].name}" ไปถังขยะ เพราะถูกลบใน Google Drive`);
+}
 function startDrive() {
   if (!Sync.account() || saving.temp) return;
   on('change', ({ kind, id }) => { if (kind === 'notebooks') Drive.touched(id); else if (kind === 'pages') Drive.touched(S.pages.get(id)?.nb); else if (kind === 'recs') Drive.touched(S.recs.get(id)?.nb); });
   Drive.begin({
-    books: () => [...S.notebooks.values()].filter(n => !n.trashed).map(n => n.id), name: id => S.notebooks.get(id)?.name, before: async () => { await flush(); await Sync.now(); }, note: id => F.backup([id], false, true),
+    books: () => [...S.notebooks.values()].filter(n => !n.trashed).map(n => n.id), name: id => { const n = S.notebooks.get(id); return n && !n.trashed ? n.name : null; }, lost, before: async () => { await flush(); await Sync.now(); }, note: id => F.backup([id], false, true),
     status: () => { const e = $('#drive-say'), r = $('#redrive'); if (e) e.textContent = driveText(); if (r) r.hidden = Drive.status.state !== 'expired'; },
   });
-  addEventListener('online', Drive.back); document.addEventListener('visibilitychange', () => document.hidden || Drive.back());
+  addEventListener('online', Drive.back); document.addEventListener('visibilitychange', () => document.hidden || Drive.back()); on('nav', () => app.view === 'library' && Drive.back());
   let told = 0; on('indrive', () => { if (Date.now() - told > 60000) { told = Date.now(); toast('รูปหรือ PDF นี้อยู่ใน Google Drive กดเชื่อม Drive ใหม่ในคลังสมุดหรือตั้งค่าเพื่อเปิด'); } });
 }
 async function leave() {
