@@ -9,6 +9,7 @@ export function h(tag, props, ...kids) {
   e.append(...kids.flat(9).filter(k => k != null && k !== false)); return e;
 }
 const P = {
+  chart: 'M4 20h16M7 16.500v-5M12 16.500V5M17 16.500V9',
   rect: 'M4 6h16v12H4z', ellipse: 'M12 18.5c4.700 0 8.500-2.900 8.500-6.500S16.700 5.500 12 5.500 3.500 8.400 3.500 12s3.800 6.500 8.500 6.500z', triangle: 'M12 5l8.500 14h-17z', line: 'M5 19L19 5', arrow: 'M5 19L19 5M10.500 5H19v8.500',
   solid: 'M3 12h18', dashed: 'M3 12h3.500M10.200 12h3.500M17.500 12H21', hollow: 'M5 5h14v14H5z', filled: 'M5 5h14v14H5zM5 11l6-6M5 17L17 5M7.500 19L19 7.500M13.500 19l5.500-5.500',
   clock: 'M12 20a8 8 0 100-16 8 8 0 000 16zM12 7.500V12l3 2',

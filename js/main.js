@@ -30,6 +30,7 @@ function drawSide() {
   $('#side').replaceChildren(h('h1', null, 'NoteMate'), h('nav', null, item('all', 'สมุดทั้งหมด', { kind: 'all' }, live.length), item('star', 'รายการโปรด', { kind: 'fav' }, live.filter(n => n.fav).length), item('cards', 'การ์ดทบทวน', { kind: 'decks' }, S.decks.size), kids(null, 0),
     h('button', { type: 'button', class: 'nav', onclick: async () => { const n = await askText('โฟลเดอร์ใหม่'); if (n) go('create_folder', { name: n, parent: filterOf() }); } }, icon('plus', 22), h('span', null, 'โฟลเดอร์ใหม่')), item('trash', 'ถังขยะ', { kind: 'trash' }, nb.length - live.length)),
     h('div', { class: 'foot' }, h('p', { id: 'saved' }, savedText()), h('button', { type: 'button', class: 'nav', onclick: () => prefs(Sync.enabled ? 'me' : 'ai') }, icon('gear', 22), h('span', null, 'ตั้งค่า')),
+      AI.hosted ? null : h('button', { type: 'button', class: 'nav', onclick: () => prefs('usage') }, icon('chart', 22), h('span', null, 'โทเคนที่ใช้ไป')),
       h('button', { type: 'button', class: 'nav', id: 'redrive', hidden: Drive.status.state !== 'expired', onclick: linkDrive }, icon('cloud', 22), h('span', null, 'เชื่อม Drive ใหม่'))));
 }
 const savedText = () => saving.temp ? 'บันทึกบนเครื่องนี้ไม่ได้ ข้อมูลจะหายเมื่อปิดหน้า' : ({ saved: 'บันทึกแล้ว', dirty: 'กำลังบันทึก…', error: 'บันทึกไม่สำเร็จ กำลังลองใหม่' })[saving.state] + ' · ' + saving.where + (Sync.account() ? ' · ' + syncText() : '');
@@ -126,6 +127,7 @@ async function prefs(first) {
   const parts = {
     ...(Sync.enabled ? { me: ['user', 'บัญชี', () => accountForm()] } : {}),
     ai: ['claude', 'AI', () => [AI.keyForm(), group('แผงแชต', wide('ตำแหน่ง', 'ลากขอบแผงเพื่อปรับความกว้าง', pickOne('ai_side', [['left', 'ซ้าย'], ['right', 'ขวา']], undefined, scene(v => Shot.chatShot(v, shade(), S.settings.bar)))))]],
+    ...(AI.hosted ? {} : { usage: ['chart', 'โทเคนที่ใช้ไป', () => [AI.usagePage()]] }),
     write: ['ball', 'การเขียน', () => [group('นิ้วและปากกา', one('นิ้วบนหน้ากระดาษ', 'อัตโนมัติ คือเขียนได้จนกว่าจะใช้ Apple Pencil', pickOne('finger', [['auto', 'อัตโนมัติ'], ['draw', 'เขียน'], ['scroll', 'เลื่อนหน้า']])), line('ขีดฆ่าเพื่อลบ', 'ใช้ปากกาขีดทับลายมือไปมาเพื่อลบ', h('input', { type: 'checkbox', role: 'switch', class: 'switch', name: 'scribble', checked: s.scribble === 'on' }))),
       group('หน้าและแป้นพิมพ์', one('เลื่อนหน้า', null, pickOne('scroll', [['vertical', 'ขึ้นลง'], ['horizontal', 'ซ้ายขวา']])), one('แป้นพิมพ์', 'เลือกในแอปเมื่อแป้นพิมพ์ของ iPad ไม่ขึ้น', pickOne('keys', [['ipad', 'ของ iPad'], ['app', 'ในแอป']], Keys.active() ? 'app' : 'ipad')))]],
     look: ['shape', 'หน้าตา', () => [group(null, wide('สีของแอป', null, pickOne('theme', [['auto', 'ตามเครื่อง'], ['light', 'สว่าง'], ['dark', 'มืด']], undefined, scene(Shot.themeShot))), wide('แถบเครื่องมือ', null, pickOne('bar', [['top', 'บน'], ['left', 'ซ้าย'], ['right', 'ขวา']], undefined, scene(v => Shot.barShot(v, shade())))), wide('ปกสมุด', 'ใช้กับทุกเล่มในหน้ารวมสมุด', pickOne('covers', [['page', 'หน้าแรกของไฟล์'], ['cover', 'ปกสี']], undefined, scene(v => Shot.coverShot(v, shade())))))]],
@@ -227,7 +229,7 @@ async function start() {
   try { const was = localStorage.cn_seen; localStorage.cn_seen = VERSION; if (was !== VERSION && (was || localStorage.cn_tools)) setTimeout(() => toast(`อัปเดตเป็นรุ่น ${VERSION} แล้ว ดู "มีอะไรใหม่" ได้ในตั้งค่า`), 1500); } catch { }
   ext.version = VERSION; ext.update = async () => { if (swap) return true; if (!seek) throw new Error('Updates cannot be checked here'); return !!await seek(); };
   ext.sort = by => { if (by) { sort = by; $('#sort').value = by; if (app.view === 'library') drawLibrary(); } return sort; };
-  ext.panel = (panel, t, open) => { if (panel === 'pages') togglePages(open); else if (panel === 'chat') { if (app.view !== 'editor') throw new Error('The chat panel is only beside an open notebook'); AI.toggle(open); } else if (!document.querySelector('dialog')) prefs({ account: 'me', ai: 'ai', writing: 'write', look: 'look', data: 'data' }[t] || 'write'); };
+  ext.panel = (panel, t, open) => { if (panel === 'pages') togglePages(open); else if (panel === 'chat') { if (app.view !== 'editor') throw new Error('The chat panel is only beside an open notebook'); AI.toggle(open); } else if (!document.querySelector('dialog')) prefs({ account: 'me', ai: 'ai', usage: 'usage', writing: 'write', look: 'look', data: 'data' }[t] || 'write'); };
   E.mount($('#desk')); AI.mount($('#claude')); look();
   let came = null; try { came = await boot(); } catch (e) { console.error(e); $('#loading').replaceChildren(h('p', null, 'เปิดข้อมูลสมุดไม่ได้ ตรวจอินเทอร์เน็ตแล้วโหลดหน้าใหม่'), h('button', { type: 'button', class: 'pri', onclick: () => location.reload() }, 'โหลดใหม่')); return; }
   $('#loading').remove(); loadTabs(); look(); drawAll(); AI.adopt(); startDrive(); AI.restore(); Covers.start(Sync.account()?.id).catch(e => console.warn('covers', e)).then(() => app.view === 'library' && drawLibrary());

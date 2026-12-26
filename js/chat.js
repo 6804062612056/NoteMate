@@ -17,12 +17,16 @@ export async function models(p) {
   return (j.data || []).map(m => m.id.replace(/^models\//, '')).filter(id => !/embed|image|imagen|veo|lyria|tts|audio|speech|transcri|whisper|realtime|live|moderation|dall-e|sora|robotics|aqa/i.test(id)).sort();
 }
 // Streams one answer and returns the assistant message, kept whole because Gemini and DeepSeek need their own extra fields back.
-export async function answer(p, messages, tools, signal, onText) {
-  const r = await call(p, '/chat/completions', { method: 'POST', signal, body: JSON.stringify({ model: p.model, messages, tools, stream: true, ...p.extra?.(p.model) }) });
+// onUsage gets the service's token counts, also when the answer was cut off after they came.
+const plain = new Set(); // addresses that refuse to be asked for token counts
+export async function answer(p, messages, tools, signal, onText, onUsage) {
+  const go = () => call(p, '/chat/completions', { method: 'POST', signal, body: JSON.stringify({ model: p.model, messages, tools, stream: true, ...(!plain.has(p.url) && { stream_options: { include_usage: true } }), ...p.extra?.(p.model) }) });
+  let r, usage = null; try { r = await go(); } catch (e) { if (plain.has(p.url) || ![400, 422].includes(e.status) || !/stream_options|include_usage/i.test(e.message)) throw e; plain.add(p.url); r = await go(); }
   const msg = { role: 'assistant', content: '' }, calls = [], at = new Map(); let finish = null, buf = '', last = null, reasoning = null;
   const take = line => {
     if (!line.startsWith('data:')) return; const d = line.slice(5).trim(); if (!d || d === '[DONE]') return;
     const j = JSON.parse(d); if (j.error) throw new ApiError(j.error.code || 500, j.error.message || 'stream error');
+    if (j.usage) usage = j.usage; // the last one counts: some services send a running count with every piece
     const c = j.choices?.[0]; if (!c) return; if (c.finish_reason) finish = c.finish_reason; const x = c.delta || {};
     if (x.content) { msg.content += x.content; onText(x.content); }
     if (x.reasoning_content != null) reasoning = (reasoning || '') + x.reasoning_content;
@@ -35,7 +39,7 @@ export async function answer(p, messages, tools, signal, onText) {
     }
   };
   const read = r.body.getReader(), dec = new TextDecoder();
-  for (;;) { const { done, value } = await read.read(); buf += done ? dec.decode() : dec.decode(value, { stream: true }); const lines = buf.split(/\r?\n/); buf = done ? '' : lines.pop(); lines.forEach(take); if (done) break; }
+  try { for (;;) { const { done, value } = await read.read(); buf += done ? dec.decode() : dec.decode(value, { stream: true }); const lines = buf.split(/\r?\n/); buf = done ? '' : lines.pop(); lines.forEach(take); if (done) break; } } finally { if (usage) onUsage?.(usage); }
   if (!finish) throw new ApiError(0, 'network');
   if (reasoning != null) msg.reasoning_content = reasoning;
   if (calls.length) { calls.forEach((k, i) => { k.id ||= `call_${Date.now()}_${i}`; }); msg.tool_calls = calls; }

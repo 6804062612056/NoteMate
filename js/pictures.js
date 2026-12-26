@@ -28,13 +28,13 @@ const ask = async (url, headers, body, signal) => {
   let r; try { r = await fetch(url, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) }); } catch (e) { if (e.name === 'AbortError') throw e; throw new Error('Could not reach the image service'); }
   const j = await r.json().catch(() => null); if (!r.ok) throw new Error(`The image service refused (${r.status}): ${String(j?.error?.message || '').slice(0, 300)}`); return j;
 };
-export async function generate(id, key, prompt, shape, title, signal) {
+export async function generate(id, key, prompt, shape, title, signal, onUsage) {
   let data, type = 'image/png';
   if (id === 'gemini') {
-    const j = await ask(`https://generativelanguage.googleapis.com/v1beta/models/${MAKERS.gemini.model}:generateContent`, { 'x-goog-api-key': key }, { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: { wide: '4:3', tall: '3:4' }[shape] || '1:1' } } }, signal);
+    const j = await ask(`https://generativelanguage.googleapis.com/v1beta/models/${MAKERS.gemini.model}:generateContent`, { 'x-goog-api-key': key }, { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: { wide: '4:3', tall: '3:4' }[shape] || '1:1' } } }, signal); const u = j?.usageMetadata; if (u) onUsage?.({ input: u.promptTokenCount, cached: u.cachedContentTokenCount, output: (u.totalTokenCount || 0) - (u.promptTokenCount || 0) });
     const c = j?.candidates?.[0], got = c?.content?.parts?.findLast(p => p.inlineData?.data && !p.thought)?.inlineData; if (!got) throw new Error('No picture came back: ' + (j?.promptFeedback?.blockReason || c?.finishReason || 'no reason given')); data = got.data; type = got.mimeType || type;
   } else {
-    const j = await ask('https://api.openai.com/v1/images/generations', { Authorization: 'Bearer ' + key }, { model: MAKERS.openai.model, prompt, quality: 'low', size: { wide: '1536x1024', tall: '1024x1536' }[shape] || '1024x1024', n: 1 }, signal);
+    const j = await ask('https://api.openai.com/v1/images/generations', { Authorization: 'Bearer ' + key }, { model: MAKERS.openai.model, prompt, quality: 'low', size: { wide: '1536x1024', tall: '1024x1536' }[shape] || '1024x1024', n: 1 }, signal); if (j?.usage) onUsage?.({ input: j.usage.input_tokens, cached: 0, output: j.usage.output_tokens });
     data = j?.data?.[0]?.b64_json; if (!data) throw new Error('No picture came back');
   }
   if (!/^image\/(png|jpeg|webp)$/.test(type)) throw new Error('Unknown picture type'); const blob = new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], { type }), im = await load(blob); return keep(blob, im.naturalWidth, im.naturalHeight, title);
