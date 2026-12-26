@@ -7,6 +7,9 @@ export const PAPERS = { blank: 'เปล่า', ruled: 'เส้นบรร�
 export const PAPER_COLORS = { white: '#ffffff', yellow: '#fff6cc', dark: '#22242b' };
 const PENS = { ball: { thinning: .12, k: 1 }, fountain: { thinning: .6, k: 1.25 }, brush: { thinning: .85, k: 2.2 } };
 
+// How much wider than its number a pen draws. The size chosen on the bar is divided by it, so that every pen writes equally thick at the same size.
+export const widen = pen => PENS[pen]?.k || 1;
+
 // ---------- strokes ----------
 const paths = new WeakMap(), boxes = new WeakMap(), lays = new WeakMap();
 // The points as they come from a pencil shake a little and now and then step back, and every step back would be drawn as a round knot in the line.
@@ -179,7 +182,7 @@ export function drawItem(c, i, dark) {
   } else {
     const L = i.t === 'img' ? null : layout(i), h = L ? L.h : i.h;
     c.translate(i.x + i.w / 2, i.y + h / 2); c.rotate(i.rot || 0); c.translate(-i.w / 2, -h / 2);
-    if (i.t === 'img') { const im = image(i.src); if (im) c.drawImage(im, 0, 0, i.w, h); else { c.fillStyle = 'rgba(128,128,128,.18)'; c.fillRect(0, 0, i.w, h); } }
+    if (i.t === 'img') { const im = image(i.src); const q = i.crop, W = im?.naturalWidth || im?.width, H = im?.naturalHeight || im?.height; if (im) q ? c.drawImage(im, q.x * W, q.y * H, q.w * W, q.h * H, 0, 0, i.w, h) : c.drawImage(im, 0, 0, i.w, h); else { c.fillStyle = 'rgba(128,128,128,.18)'; c.fillRect(0, 0, i.w, h); } }
     else {
       if (i.t === 'note') { c.fillStyle = 'rgba(0,0,0,.13)'; c.fillRect(3, 5, i.w, h); c.fillStyle = i.bg || '#ffe066'; c.fillRect(0, 0, i.w, h); }
       c.font = fontOf(i); c.fillStyle = i.c; c.textBaseline = 'alphabetic'; c.textAlign = i.align || 'left';
@@ -276,6 +279,16 @@ export function eraseAt(s, x, y, r, mk) { // cut a stroke where the eraser passe
   for (let k = 0; k < dense.length; k += 3) if (Math.hypot(dense[k] - x, dense[k + 1] - y) < R) { if (cur.length > 3) out.push(cur); cur = []; } else cur.push(dense[k], dense[k + 1], dense[k + 2]);
   if (cur.length > 3) out.push(cur);
   return out.map(p => ({ ...s, id: mk(), p }));
+}
+
+// ---------- cropping ----------
+// crop: the part of the picture that shows, in parts of its width and height. The whole picture stays stored, so it can be cropped again.
+// F: where the whole picture lies, and f: the frame, both as if the picture were not turned.
+export const fullOf = i => { const c = i.crop || { x: 0, y: 0, w: 1, h: 1 }, w = i.w / c.w, h = i.h / c.h; return { x: i.x - c.x * w, y: i.y - c.y * h, w, h }; };
+export function cropTo(i, F, f) {
+  const a = i.rot || 0, cx = i.x + i.w / 2, cy = i.y + i.h / 2, dx = f.x + f.w / 2 - cx, dy = f.y + f.h / 2 - cy, r = v => Math.round(v * 1e5) / 1e5;
+  const o = { ...i, w: f.w, h: f.h, x: cx + dx * Math.cos(a) - dy * Math.sin(a) - f.w / 2, y: cy + dx * Math.sin(a) + dy * Math.cos(a) - f.h / 2 }, c = { x: r((f.x - F.x) / F.w), y: r((f.y - F.y) / F.h), w: r(f.w / F.w), h: r(f.h / F.h) };
+  if (c.x > .001 || c.y > .001 || c.w < .998 || c.h < .998) o.crop = c; else delete o.crop; return o;
 }
 
 // ---------- transforms: scale k and turn a about (ox, oy), then move ----------

@@ -1,7 +1,8 @@
 // Google Drive: pictures, imported PDFs, and a backup file of every notebook, in the person's own Drive.
 // No PDF with the handwriting in it is made here: the person exports one when they want it. Ones that older versions sent are left alone.
 // The scope is drive.file, so the app sees only the files it made. Handwriting, text and settings still travel through js/sync.js.
-// Google's pass lasts about an hour and cannot be renewed without the person, so everything here must cope with not having one.
+// Google's pass lasts about an hour. supabase/functions/drive-pass gives a new one while it holds the person's permission. When it does not,
+// the person has to link Drive again, so everything here must cope with not having a pass.
 export const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const QUIET = 30000; // a whole file is sent every time, so wait until the writing has stopped
 const API = 'https://www.googleapis.com/drive/v3/files', UP = 'https://www.googleapis.com/upload/drive/v3/files', DIR = 'application/vnd.google-apps.folder', PASS = 'nm_drive_pass';
@@ -14,8 +15,20 @@ const slot = id => 'nm_drive_' + id, mine = () => me && get(slot(me)), keep = f 
 export const use = id => { me = id; };
 export const on = () => !!mine();
 const pass = () => { const p = get(PASS); return p && p.id === me && p.until > Date.now() + 60000 ? p.t : null; };
-export const ready = () => on() && !!pass();
-export function grant(id, t) { set(PASS, { id, t, until: Date.now() + 3500000 }); if (!get(slot(id))) set(slot(id), { all: true, todo: {} }); }
+let renewer = null, hold = 0, asking = null; // renewer: asks for a new pass. hold: not to be asked before this time, because the last answer was no
+export const renewWith = f => { renewer = f; };
+const can = () => !!pass() || !!renewer && Date.now() >= hold;
+export const ready = () => on() && can();
+async function fresh() { // a pass that works, asked for once however many calls need it
+  const t = pass(); if (t) return t; if (!can()) throw fail('expired');
+  await (asking ||= (async () => {
+    const id = me; let r; try { r = await renewer(id); } catch (e) { if (navigator.onLine === false) throw fail('offline'); console.warn('drive pass', e.message); hold = Date.now() + 60000; throw fail('expired'); }
+    if (!r?.token) { hold = Date.now() + 600000; throw fail('expired'); } // another device may link Drive meanwhile, so it asks again later
+    if (renewer) set(PASS, { id, t: r.token, until: Date.now() + (r.expires_in || 3600) * 1000 - 100000 });
+  })().finally(() => { asking = null; }));
+  return pass() || (() => { throw fail('expired'); })();
+}
+export function grant(id, t) { hold = 0; set(PASS, { id, t, until: Date.now() + 3500000 }); if (!get(slot(id))) set(slot(id), { all: true, todo: {} }); }
 // The person must have let the app use Drive once. Google lets them untick that box while signing in, so it is tried out before it counts.
 export const linked = () => !!mine()?.ok;
 export async function check() { try { await root(); keep(o => { o.ok = true; }); return ''; } catch (e) { if (e.code === 'scope') status.state = 'scope'; return e.code || 'error'; } }
@@ -26,12 +39,12 @@ const say = s => { status.state = s; status.left = Object.keys(mine()?.todo || {
 
 // ---------- talking to Drive ----------
 const fail = (code, m) => Object.assign(new Error(m || code), { code });
-async function call(url, o = {}) {
-  const t = pass(); if (!t) throw fail('expired'); let r;
+async function call(url, o = {}, again) {
+  const t = await fresh(); let r;
   try { r = await fetch(url, { ...o, headers: { ...o.headers, Authorization: 'Bearer ' + t } }); } catch { throw fail('offline'); }
   if (r.ok) return r; const said = await r.text().catch(() => '');
-  if (r.status === 401) { dropPass(); throw fail('expired'); }
-  if (r.status === 403) { if (/accessNotConfigured|SERVICE_DISABLED/.test(said)) throw fail('noapi'); if (/ACCESS_TOKEN_SCOPE_INSUFFICIENT|insufficientPermissions/.test(said)) { dropPass(); throw fail('scope'); } if (/storageQuotaExceeded/.test(said)) throw fail('quota'); }
+  if (r.status === 401) { if (pass() === t) dropPass(); if (!again && can()) return call(url, o, true); throw fail('expired'); }
+  if (r.status === 403) { if (/accessNotConfigured|SERVICE_DISABLED/.test(said)) throw fail('noapi'); if (/ACCESS_TOKEN_SCOPE_INSUFFICIENT|insufficientPermissions/.test(said)) { dropPass(); hold = Infinity; throw fail('scope'); } if (/storageQuotaExceeded/.test(said)) throw fail('quota'); }
   throw fail(r.status === 404 ? 'gone' : 'error', 'Drive ' + r.status);
 }
 const has = (k, v) => `appProperties has { key='${k}' and value='${v}' }`;
@@ -70,20 +83,20 @@ export async function getAsset(id) { const [f] = await list({ nmAsset: id }); re
 export function begin(h) {
   hooks = h; if (!on()) return say('off');
   keep(o => { delete o.binned; }); if (mine().all) keep(o => { for (const b of h.books()) o.todo[b] ||= 1; delete o.all; });
-  if (!pass()) return say('expired'); say('wait'); plan(4000);
+  if (!can()) return say('expired'); say('wait'); plan(4000);
 }
 export const rescan = () => keep(o => { o.all = true; }); // look at every notebook when the app opens next
-export function touched(nb) { if (!nb || !on()) return; last = Date.now(); keep(o => { o.todo[nb] = (o.todo[nb] || 0) + 1; }); if (running) return; if (!pass()) return status.state === 'scope' || say('expired'); if (['ok', 'wait'].includes(status.state)) say('wait'); plan(hooks && hooks.state(nb) !== 'live' ? 2000 : QUIET); }
+export function touched(nb) { if (!nb || !on()) return; last = Date.now(); keep(o => { o.todo[nb] = (o.todo[nb] || 0) + 1; }); if (running) return; if (!can()) return status.state === 'scope' || say('expired'); if (['ok', 'wait'].includes(status.state)) say('wait'); plan(hooks && hooks.state(nb) !== 'live' ? 2000 : QUIET); }
 export function dropped(nb, files) { // deleted for good in the app. This is written down, because a notebook that is merely missing on this device must not cost anything in Drive.
   if (!on()) return; keep(o => { (o.gone ||= {})[nb] = 1; if (files?.length) (o.unused ||= {})[nb] = files; }); touched(nb);
 }
 const plan = ms => { clearTimeout(timer); timer = setTimeout(() => now(), ms); };
-export function back() { if (on() && pass() && !running) plan(Object.keys(mine().todo).length ? Math.max(2000, QUIET - (Date.now() - last)) : 1500); } // with nothing to send, it still looks for folders thrown away in Drive
+export function back() { if (on() && can() && !running) plan(Object.keys(mine().todo).length ? Math.max(2000, QUIET - (Date.now() - last)) : 1500); } // with nothing to send, it still looks for folders thrown away in Drive
 export function now(asked) {
   if (!on() || !hooks) return Promise.resolve(status.state); clearTimeout(timer); if (running) return running;
-  if (!pass()) { if (status.state !== 'scope') say('expired'); return Promise.resolve(status.state); }
+  if (!can()) { if (status.state !== 'scope') say('expired'); return Promise.resolve(status.state); }
   const job = () => round(asked).then(() => { slow = QUIET; }, e => { if (e.code === 'paused') return say('wait'); console.warn('drive', e.code, e.message); say(['expired', 'scope', 'noapi', 'quota', 'offline'].includes(e.code) ? e.code : 'error'); slow = Math.min(slow * 2, 900000); });
-  return running = (navigator.locks ? navigator.locks.request('nm-drive', { ifAvailable: true }, l => l && job()) : job()).then(() => status.state).finally(() => { running = null; if (on() && pass() && Object.keys(mine().todo).length) plan(['wait', 'busy'].includes(status.state) ? QUIET : slow); });
+  return running = (navigator.locks ? navigator.locks.request('nm-drive', { ifAvailable: true }, l => l && job()) : job()).then(() => status.state).finally(() => { running = null; if (on() && can() && Object.keys(mine().todo).length) plan(['wait', 'busy'].includes(status.state) ? QUIET : slow); });
 }
 async function round(asked) {
   const from = Date.now(), still = () => { if (!asked && last > from) throw fail('paused'); }; say('busy'); await hooks.before(); await mend(await thrown()); let bad = null;

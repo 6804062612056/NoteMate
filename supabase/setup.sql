@@ -55,6 +55,16 @@ grant select, insert, update, delete on public.ai_keys to authenticated;
 drop policy if exists "own keys only" on public.ai_keys;
 create policy "own keys only" on public.ai_keys for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
+-- Google's lasting permission for Drive, encrypted by the function drive-pass. Only that function reads this table: people have no access, not even to their own row.
+create table if not exists public.drive_tokens (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  token text not null check (length(token) < 5000),
+  updated_at timestamptz not null default now()
+);
+alter table public.drive_tokens enable row level security;
+revoke all on public.drive_tokens from anon, authenticated;
+grant select, insert, update, delete on public.drive_tokens to service_role;
+
 -- Pictures, PDF pages and recordings: a private bucket with one folder per person.
 insert into storage.buckets (id, name, public, file_size_limit) values ('notemate', 'notemate', false, 52428800) on conflict (id) do update set public = false;
 

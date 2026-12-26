@@ -23,20 +23,28 @@ export async function finishSignIn() {
   else try {
     const { data, error } = await (await sb()).auth.getSession(), u = data?.session?.user; if (error || !u) throw error || new Error('no session');
     localStorage[ME] = JSON.stringify({ id: u.id, email: u.email || '' }); said = 'new';
-    if (forDrive && data.session.provider_token) { Drive.grant(u.id, data.session.provider_token); if (was?.id === u.id) said = 'เชื่อม Google Drive แล้ว'; }
+    if (forDrive && data.session.provider_token) { Drive.grant(u.id, data.session.provider_token); keepPass(u.id, data.session.provider_refresh_token); if (was?.id === u.id) said = 'เชื่อม Google Drive แล้ว'; }
   } catch (e) { console.error('sign-in', e); said = 'ล็อกอินไม่สำเร็จ ลองอีกครั้ง'; }
   history.replaceState(null, '', location.pathname); return said;
 }
+// Google's lasting permission goes to supabase/functions/drive-pass, which trades it for a new pass every hour. Without that function the person links Drive again by hand.
+async function askPass(id, body = {}) {
+  const { data } = await (await sb()).auth.getSession(), s = data?.session; if (s?.user?.id !== id) throw new Error('not signed in');
+  const r = await fetch(SUPABASE_URL + '/functions/v1/drive-pass', { method: 'POST', headers: { Authorization: 'Bearer ' + s.access_token, apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error('drive-pass ' + r.status); return r.json();
+}
+async function keepPass(id, save) { if (save) for (const ms of [0, 5000, 30000]) { await new Promise(ok => setTimeout(ok, ms)); try { await askPass(id, { save }); return; } catch (e) { console.warn('drive permission not kept', e.message); } } }
+if (enabled) Drive.renewWith(askPass);
 export async function signIn(drive) { // always asks for the person's Drive too. drive: the same account again, for a new pass
   const me = account(); lset('nm_drive_ask', '1');
-  const { error } = await (await sb()).auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, scopes: Drive.SCOPE, queryParams: drive && me ? { login_hint: me.email, include_granted_scopes: 'true' } : { prompt: 'select_account' } } });
+  const { error } = await (await sb()).auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, scopes: Drive.SCOPE, queryParams: { access_type: 'offline', ...(drive && me ? { prompt: 'consent', login_hint: me.email, include_granted_scopes: 'true' } : { prompt: 'select_account consent' }) } } });
   if (error) throw new Error('เปิดหน้าล็อกอินไม่สำเร็จ ลองอีกครั้ง');
 }
 export async function signOut(forget) {
   if (lget('nm_keys_todo') === 'off') { await now(); if (lget('nm_keys_todo') === 'off') throw new Error('ยังลบคีย์ออกจากบัญชีไม่สำเร็จ ต่ออินเทอร์เน็ตแล้วลองออกอีกครั้ง'); }
   clearTimeout(timer); hooks = null; await running?.catch(() => {});
   try { await (await sb()).auth.signOut({ scope: 'local' }); } catch (e) { console.warn('sign-out', e); }
-  Drive.dropPass(); if (forget && account()) Drive.forget(account().id);
+  Drive.renewWith(null); Drive.dropPass(); if (forget && account()) Drive.forget(account().id);
   if (forget) forgetKeys(here()); else forgetKeys(list('nm_keys_got')); // keys kept in the account do not stay behind for the next person
   delete localStorage[ME]; if (forget) await local?.destroy(); location.href = location.pathname;
 }
@@ -158,6 +166,5 @@ async function push(c, me, device, o) {
 export async function download(id) {
   const me = account(); if (!me) return null; const { data, error } = await (await sb()).storage.from(BUCKET).download(`${me.id}/${id}`); if (!error) return data;
   if (navigator.onLine === false || /fetch|network|load failed/i.test(error.message || '')) throw new Error('ยังดาวน์โหลดไฟล์นี้ไม่ได้ ตรวจอินเทอร์เน็ต');
-  if (!Drive.ready()) { hooks?.inDrive(); throw new Error('ไฟล์นี้อยู่ใน Google Drive กดเชื่อม Drive ใหม่เพื่อเปิด'); }
-  const b = await Drive.getAsset(id); if (b) return b; throw new Error('ไฟล์นี้ยังไม่อยู่ใน Google Drive เครื่องที่เพิ่มไฟล์อาจยังส่งไม่เสร็จ');
+  const b = await (Drive.ready() ? Drive.getAsset(id) : Promise.reject({ code: 'expired' })).catch(e => { if (e.code !== 'expired') throw e; Drive.trouble('expired'); hooks?.inDrive(); throw new Error('ไฟล์นี้อยู่ใน Google Drive กดเชื่อม Drive ใหม่เพื่อเปิด'); }); if (b) return b; throw new Error('ไฟล์นี้ยังไม่อยู่ใน Google Drive เครื่องที่เพิ่มไฟล์อาจยังส่งไม่เสร็จ');
 }

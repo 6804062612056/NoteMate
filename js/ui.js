@@ -9,6 +9,7 @@ export function h(tag, props, ...kids) {
   e.append(...kids.flat(9).filter(k => k != null && k !== false)); return e;
 }
 const P = {
+  crop: 'M7 3v14h14M3 7h14v14',
   cloud: 'M7 18.500a4.500 4.500 0 01-.6-8.960A6 6 0 0118 9.200a4.700 4.700 0 01-.8 9.300z',
   user: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4.500 20c.8-3.800 3.700-5.500 7.500-5.500s6.700 1.700 7.500 5.500',
   back: 'M15 5l-7 7 7 7', chev: 'M6 9l6 6 6-6', plus: 'M12 5v14M5 12h14', undo: 'M8 5L4 9l4 4M4 9h10a5 5 0 010 10h-3', redo: 'M16 5l4 4-4 4M20 9H10a5 5 0 000 10h3', more: 'M5 11.6v.8M12 11.6v.8M19 11.6v.8',
