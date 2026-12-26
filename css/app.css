@@ -18,7 +18,7 @@ body[data-view=library] #editor,body[data-view=editor] #library{display:none}
 #side{width:250px;flex:none;background:var(--shelf);color:var(--shelf-ink);display:flex;flex-direction:column;overflow-y:auto;padding:calc(20px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left))}
 #side h1{font-size:28px;line-height:1.1;padding:4px 14px 20px}
 .nav{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;padding:0 14px;border-radius:10px;text-align:left;font-weight:500}.nav span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nav[aria-current]{background:var(--shelf-on)}.nav small{font-size:14px}
-.foot{margin-top:auto;padding-top:20px}#saved{font-size:13px;padding:0 14px 8px}
+.foot{margin-top:auto;padding-top:20px}#saved{font-size:13px;padding:0 14px 8px;min-width:0;overflow-wrap:anywhere}
 #library main{flex:1;overflow-y:auto;padding:calc(22px + env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) 40px 28px}
 #library main>header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}#shelf-title{font-size:34px;line-height:1.15;overflow-wrap:anywhere}
 .bar{margin-bottom:26px}.bar input{flex:1 1 200px}
