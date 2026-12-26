@@ -235,7 +235,7 @@ addEventListener('keydown', e => {
   else if (!m) { const t = { p: E.T.last, h: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', v: 'hand', q: 'ask' }[k]; if (t) go('set_tool', { tool: t }); }
 });
 addEventListener('beforeunload', () => { flush(); });
-const VERSION = '13.22'; // the version that is running, shown in the settings. The same number as V in sw.js
+const VERSION = '13.23'; // the version that is running, shown in the settings. The same number as V in sw.js
 let swap = null, seek = null; // swap: opens the new version that is ready. seek: asks the site for one
 function versionRow() {
   const b = h('button', { type: 'button', class: 'sec', onclick: async () => {

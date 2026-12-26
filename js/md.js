@@ -1,5 +1,6 @@
 // Shows an AI reply written in Markdown as formatted text. It builds elements and never HTML, so a reply cannot bring in markup, scripts or pictures of its own.
 import { h } from './ui.js';
+import { plainChat } from './tex.js';
 
 const RE = /(`+)([\s\S]+?)\1(?!`)|\\([\\`*_{}[\]()#+\-.!|~>$])|!?\[([^\]\n]*)\]\((\S+?)(?:\s+"[^"]*")?\)|\*\*\*(?=\S)([^\n]+?)\*\*\*|\*\*([^\n]+?\*?)\*\*|(?<![\p{L}\p{N}_])__([^\n]+?)__(?![\p{L}\p{N}_])|~~(?=\S)([^\n]+?)~~|\*(?=[^\s*])([^*\n]*?[^\s*])\*(?!\*)|(?<![\p{L}\p{N}_])_(?=[^\s_])([^_\n]+?)_(?![\p{L}\p{N}_])|(https?:\/\/[^\s<>"')\]*]+)|<br\s*\/?>|\n/giu;
 const link = (url, kids) => /^https?:\/\//i.test(url) ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, kids) : h('span', null, kids);
@@ -44,6 +45,6 @@ function blocks(ls) {
   return out;
 }
 export function md(text, live) { // live: more is coming, so a bold run that is still open shows as bold already
-  let s = wide(text.replace(/\r\n?/g, '\n')); if (live) { s = s.replace(/(^|[^*])\*{1,2}$/, '$1'); const last = s.slice(s.lastIndexOf('\n') + 1); if ((last.match(/\*\*/g) || []).length % 2) s += '**'; }
+  let s = wide(plainChat(text).replace(/\r\n?/g, '\n')); if (live) { s = s.replace(/(^|[^*])\*{1,2}$/, '$1'); const last = s.slice(s.lastIndexOf('\n') + 1); if ((last.match(/\*\*/g) || []).length % 2) s += '**'; }
   return blocks(s.split('\n'));
 }
