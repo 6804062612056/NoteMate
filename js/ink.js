@@ -1,6 +1,6 @@
 // Geometry, drawing and hit testing for page items. Page units: A4 portrait is 1000 x 1414.
 import getStroke from '../vendor/freehand.js';
-import { image } from './store.js';
+import { image, failed } from './store.js';
 
 export const FONTS = { sans: 'Anuphan, "Noto Sans Thai", sans-serif', hand: 'Mali, "Noto Sans Thai", cursive', serif: '"Noto Serif Thai", Georgia, serif', mono: 'ui-monospace, Menlo, monospace' };
 export const PAPERS = { blank: 'เปล่า', ruled: 'เส้นบรรทัด', grid: 'ตาราง', dots: 'จุด', cornell: 'คอร์เนลล์', todo: 'เช็กลิสต์', week: 'แพลนรายสัปดาห์', music: 'บรรทัดห้าเส้น' };
@@ -125,7 +125,10 @@ export const isDark = p => p.paper.color === 'dark';
 export function drawPaper(c, p) {
   const { w, h } = p, dark = isDark(p), k = p.paper.kind;
   c.fillStyle = PAPER_COLORS[p.paper.color] || '#fff'; c.fillRect(0, 0, w, h);
-  if (p.bg) { const im = image(p.bg); if (im) c.drawImage(im, 0, 0, w, h); return; }
+  if (p.bg) {
+    const px = Math.abs(c.getTransform().a) * w, im = image(p.bg, px); if (im) return c.drawImage(im, 0, 0, w, h); if (px < 400) return;
+    c.fillStyle = '#7a7f8c'; c.font = `400 26px ${FONTS.sans}`; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillText(failed(p.bg) ? 'ยังเปิดหน้านี้ไม่ได้ ไฟล์อยู่ใน Google Drive' : 'กำลังเปิดหน้านี้…', w / 2, Math.min(h / 2, 300)); return;
+  }
   const line = dark ? '#474b57' : '#c9d3ee', red = dark ? '#8a4a55' : '#f0a5a5';
   c.strokeStyle = line; c.fillStyle = dark ? '#5d6270' : '#aab6d8'; c.lineWidth = 1.2; c.beginPath();
   const H = (y, a = 0, b = w) => { c.moveTo(a, y); c.lineTo(b, y); }, V = (x, a = 0, b = h) => { c.moveTo(x, a); c.lineTo(x, b); };

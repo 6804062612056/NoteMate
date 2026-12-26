@@ -2,6 +2,7 @@
 import * as Pics from './pictures.js';
 import { S, app, tx, put, uid, undo, redo, ensure, markLoaded, emit, saveSettings, putAsset, flush } from './store.js';
 import * as Sync from './sync.js';
+import * as Drive from './drive.js';
 import * as K from './ink.js';
 import * as E from './editor.js';
 import * as F from './files.js';
@@ -137,11 +138,12 @@ export const C = {
   undo: ['ย้อนกลับ', 'Undo the last change.', ob({}), () => ({ undone: undo() })],
   redo: ['ทำซ้ำ', 'Redo the last undone change.', ob({}), () => ({ redone: redo() })],
   export: ['ส่งออก', 'Save a notebook as PDF or a backup file, or a page as PNG. The person confirms the download.', ob({ format: en(['pdf', 'png', 'backup'], 'Format'), notebook_id: NB, page_id: PG, all: bool('Backup of every notebook') }, ['format']), async (a, x) => {
-    if (a.format === 'png') { const p = await pgOf(a.page_id); await saveFile(await F.pageBlob(p, 2), (nbk(p.nb).name || 'page') + '.png'); return { ok: true }; }
+    if (a.format === 'png') { const p = await pgOf(a.page_id); await saveFile(await F.pageBlob(p, 2, 'image/png', null, true), (nbk(p.nb).name || 'page') + '.png'); return { ok: true }; }
     if (a.format === 'backup') { const ids = a.all ? [...S.notebooks.keys()] : [nbk(a.notebook_id).id]; await saveFile(await F.backup(ids, a.all), a.all ? 'notemate-backup.json' : S.notebooks.get(ids[0]).name + '.json'); return { ok: true }; }
     const n = nbk(a.notebook_id); await ensure(n.id); await saveFile(await F.exportPdf(n.pages.map(i => S.pages.get(i)).filter(Boolean), x.progress), n.name + '.pdf'); return { ok: true };
   }],
   sync_now: ['ซิงก์สมุด', 'Send and fetch changes between this device and the signed-in account. Only the person can sign in or out, in settings.', ob({}), async () => { if (!Sync.account()) throw new Error('The person is not signed in, so notebooks stay on this device'); await flush(); return { state: await Sync.now(), waiting: Sync.status.left }; }],
+  save_to_drive: ['เก็บลง Google Drive', "Send changed notebooks to the person's Google Drive now, as a backup file, and a PDF unless the notebook was made from one. It also happens by itself about 30 seconds after writing stops. Only the person can connect Drive, in settings.", ob({}), async () => { if (!Drive.on()) throw new Error('Google Drive is not connected'); return { state: await Drive.now(true), waiting: Drive.status.left }; }],
   update_settings: ['ตั้งค่าแอป', 'finger: draw, scroll, or auto (draws until a pencil is used). bar: where the tool bar sits. scroll: pages in a column, or side by side and turned with a sideways swipe. ai_side and ai_width: your own panel. scribble: scratching out ink with the pen erases it.', ob({ finger: en(['auto', 'draw', 'scroll'], 'Finger'), bar: en(['top', 'left', 'right'], 'Tool bar place'), theme: en(['auto', 'light', 'dark'], 'Theme'), scroll: en(['vertical', 'horizontal'], 'Page direction'), ai_side: en(['left', 'right'], 'Side of the AI panel'), ai_width: num('AI panel width in px, 280 to 900'), scribble: en(['on', 'off'], 'Scratch out to erase') }), a => { if (a.ai_width) a.ai_width = Math.round(lim(a.ai_width, 280, 900)); saveSettings(a); return { ok: true }; }],
   record_audio: ['อัดเสียง', 'Start or stop recording sound into the open notebook. The person confirms a start that you ask for. You cannot hear recordings.', ob({ action: en(['start', 'stop'], 'Action') }, ['action']), async (a, x) => { if (a.action === 'stop') return { stopped: A.stop() }; nbk(); if (x.group && !await confirmBox('เริ่มอัดเสียง?', 'AI ขอเปิดไมโครโฟนเพื่ออัดเสียงลงสมุดเล่มนี้', 'เริ่มอัด')) return { ok: false, reason: 'The person said no' }; await A.start(); return { ok: true }; }],
   list_recordings: ['ดูเสียงที่อัดไว้', 'Sound recordings of a notebook.', ob({ notebook_id: NB }), a => ({ recordings: A.of(nbk(a.notebook_id).id).map(r => ({ id: r.id, name: r.name, seconds: Math.round(r.dur / 1000), recorded: new Date(r.start).toISOString() })) })],
@@ -186,7 +188,7 @@ export function library(filter) { E.commitText(); keepPlace(); E.select(null); a
 export async function importFiles(files, { folder, progress } = {}) { // files chosen by the person
   const pics = files.filter(f => f.type.startsWith('image/')); let last;
   for (const f of files) {
-    if (/\.json$/i.test(f.name) || f.type === 'application/json') { await F.restore(f); continue; }
+    if (/\.(json|notemate)$/i.test(f.name) || f.type === 'application/json') { await F.restore(f); continue; }
     if (f.type !== 'application/pdf' && !/\.pdf$/i.test(f.name)) { if (!pics.includes(f)) throw new Error('เปิดไฟล์ ' + f.name + ' ไม่ได้ ใช้ PDF รูปภาพ หรือไฟล์สำรอง'); continue; }
     const ps = await F.importPdf(f, progress); last = addBook(f.name.replace(/\.pdf$/i, ''), folder, ps);
   }

@@ -1,9 +1,11 @@
 // Signing in with Google, and keeping a device's notebooks the same as the account's copy in Supabase.
 // The device always writes to its own database first. This file sends the changes, fetches other devices' changes, and merges the two.
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import * as Drive from './drive.js';
 
 export const enabled = !window.claude?.use && !!(SUPABASE_URL && SUPABASE_KEY);
-export const status = { state: 'off', left: 0, old: false }; // old: the database lacks a table or kind that this version needs. State: off, busy, ok, offline, error, signin
+export const status = { state: 'off', left: 0, files: 0, old: false }; // files: pictures and PDFs that wait here to go to Drive
+// old: the database lacks a table or kind that this version needs. State: off, busy, ok, offline, error, signin
 const BUCKET = 'notemate', ME = 'nm_account';
 let client = null, local = null, hooks = null, running = null, again = false, timer = 0;
 
@@ -16,22 +18,25 @@ async function sb() {
 // Coming back from Google the address holds a one-time code. Returns 'new' after a sign-in, or an error text.
 export async function finishSignIn() {
   const q = new URLSearchParams(location.search); if (!enabled || !(q.has('code') || q.has('error'))) return null;
-  let said = null;
-  if (q.has('error')) said = q.get('error') === 'access_denied' ? 'ยกเลิกการล็อกอินแล้ว' : 'ล็อกอินไม่สำเร็จ ลองอีกครั้ง';
+  let said = null; const forDrive = lget('nm_drive_ask'), was = account(); lset('nm_drive_ask', '');
+  if (q.has('error')) said = forDrive ? 'ยังไม่ได้เชื่อม Google Drive ลองอีกครั้ง' : q.get('error') === 'access_denied' ? 'ยกเลิกการล็อกอินแล้ว' : 'ล็อกอินไม่สำเร็จ ลองอีกครั้ง';
   else try {
     const { data, error } = await (await sb()).auth.getSession(), u = data?.session?.user; if (error || !u) throw error || new Error('no session');
     localStorage[ME] = JSON.stringify({ id: u.id, email: u.email || '' }); said = 'new';
+    if (forDrive && data.session.provider_token) { Drive.grant(u.id, data.session.provider_token); if (was?.id === u.id) said = 'เชื่อม Google Drive แล้ว'; }
   } catch (e) { console.error('sign-in', e); said = 'ล็อกอินไม่สำเร็จ ลองอีกครั้ง'; }
   history.replaceState(null, '', location.pathname); return said;
 }
-export async function signIn() {
-  const { error } = await (await sb()).auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } } });
+export async function signIn(drive) { // always asks for the person's Drive too. drive: the same account again, for a new pass
+  const me = account(); lset('nm_drive_ask', '1');
+  const { error } = await (await sb()).auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, scopes: Drive.SCOPE, queryParams: drive && me ? { login_hint: me.email, include_granted_scopes: 'true' } : { prompt: 'select_account' } } });
   if (error) throw new Error('เปิดหน้าล็อกอินไม่สำเร็จ ลองอีกครั้ง');
 }
 export async function signOut(forget) {
   if (lget('nm_keys_todo') === 'off') { await now(); if (lget('nm_keys_todo') === 'off') throw new Error('ยังลบคีย์ออกจากบัญชีไม่สำเร็จ ต่ออินเทอร์เน็ตแล้วลองออกอีกครั้ง'); }
   clearTimeout(timer); hooks = null; await running?.catch(() => {});
   try { await (await sb()).auth.signOut({ scope: 'local' }); } catch (e) { console.warn('sign-out', e); }
+  Drive.dropPass(); if (forget && account()) Drive.forget(account().id);
   if (forget) forgetKeys(here()); else forgetKeys(list('nm_keys_got')); // keys kept in the account do not stay behind for the next person
   delete localStorage[ME]; if (forget) await local?.destroy(); location.href = location.pathname;
 }
@@ -88,7 +93,7 @@ export function merge(base, mine, theirs) { // both sides changed the same thing
 
 // ---------- syncing ----------
 export function begin(db, h) {
-  local = db; hooks = h; set('busy');
+  local = db; hooks = h; Drive.use(account().id); set('busy');
   addEventListener('online', () => now()); addEventListener('offline', () => set('offline'));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) now(); });
   setInterval(() => { if (!document.hidden) now(); }, 20000); now();
@@ -109,10 +114,10 @@ async function round() {
   if (status.state !== 'ok') set('busy'); const device = await local.device(); let failed = null;
   await pull(c, device); await local.seed(); let old = false; const dated = e => { if (!['23514', '42P01', 'PGRST205'].includes(e.code)) throw e; old = true; };
   await syncKeys(c, me).catch(dated);
-  // files first, then pages, then the notebooks that list them, so another device never sees a page number before the page
-  const rank = { assets: 0, pages: 1 }, todo = (await local.outbox()).sort((a, b) => (rank[a.kind] ?? 2) - (rank[b.kind] ?? 2)); status.left = todo.length; hooks?.status();
+  // pages first, then the notebooks that list them, so another device never sees a page number before the page
+  const rank = { pages: 1 }, todo = (await local.outbox()).filter(o => o.kind !== 'assets').sort((a, b) => (rank[a.kind] ?? 2) - (rank[b.kind] ?? 2)); status.left = todo.length; hooks?.status();
   const work = async list => { const next = async () => { for (let o; hooks && (o = list.shift());) { try { await push(c, me, device, o); } catch (e) { if (e.signin || !e.code) throw e; if (o.kind === 'settings' && e.code === '23514') { old = true; continue; } failed = e; console.warn('not saved', o.id, e); } status.left--; } }; await Promise.all([next(), next(), next(), next()]); };
-  for (const r of [0, 1, 2]) await work(todo.filter(o => (rank[o.kind] ?? 2) === r));
+  sendFiles(); for (const r of [1, 2]) await work(todo.filter(o => (rank[o.kind] ?? 2) === r));
   status.old = old; if (failed) throw failed;
 }
 async function pull(c, device) {
@@ -122,12 +127,24 @@ async function pull(c, device) {
   }
 }
 async function take(row) { if (!hooks) return; const before = await hooks.before(row); const got = await local.take(row, merge, same); if (got) hooks?.apply(row, before, got.data); }
+// Pictures and PDFs go only to the person's Drive, never to Supabase, whose free space everybody shares. Without a pass from Google they
+// wait here. This runs beside the syncing of pages, because a large PDF takes minutes and the writing must not wait for it.
+let sending = null, rest = 0, slow = 20000;
+export const retryFiles = () => { rest = 0; slow = 20000; return sendFiles(); };
+function sendFiles() {
+  if (sending || !hooks) return sending; const job = async () => {
+    const todo = (await local.outbox()).filter(o => o.kind === 'assets'); count(todo.length); if (!todo.length || Date.now() < rest) return;
+    if (!Drive.ready()) return Drive.status.state === 'scope' || Drive.trouble('expired');
+    for (const o of todo) {
+      if (!hooks) return; const id = o.id.slice(6), b = await local.asset(id);
+      try { if (b) await Drive.putAsset(id, b); } catch (e) { console.warn('drive file', id, e.code, e.message); Drive.trouble(e.code); rest = Date.now() + slow; slow = Math.min(slow * 2, 900000); return; }
+      await local.done(o); slow = 20000; count(status.files - 1);
+    }
+  };
+  return sending = (navigator.locks ? navigator.locks.request('nm-files', { ifAvailable: true }, l => l && job()) : job()).catch(e => console.warn('files', e)).finally(() => { sending = null; });
+}
+const count = n => { if (status.files !== n) { status.files = n; hooks?.status(); } };
 async function push(c, me, device, o) {
-  if (o.kind === 'assets') {
-    const b = await local.asset(o.id.slice(6)); if (!b) return local.done(o);
-    const { error } = await c.storage.from(BUCKET).upload(`${me.id}/${o.id.slice(6)}`, b, { contentType: b.type || 'application/octet-stream', cacheControl: '31536000' });
-    if (error && !/exists|duplicate/i.test(error.message + error.error)) throw Object.assign(new Error(error.message), { code: error.statusCode || error.status }); return local.done(o);
-  }
   for (let n = 0; n < 5; n++) {
     const data = await local.read(o); if (!data && !o.rev) return local.done(o); // made and deleted before it was ever sent
     const row = { data: data ? clean(data) : null, deleted: !data, nb: o.nb || null, device }, t = c.from('records');
@@ -139,5 +156,8 @@ async function push(c, me, device, o) {
   throw Object.assign(new Error('changed too often'), { code: 'busy' });
 }
 export async function download(id) {
-  const me = account(); if (!me) return null; const { data, error } = await (await sb()).storage.from(BUCKET).download(`${me.id}/${id}`); if (error) throw new Error('ยังดาวน์โหลดไฟล์นี้ไม่ได้ ตรวจอินเทอร์เน็ต'); return data;
+  const me = account(); if (!me) return null; const { data, error } = await (await sb()).storage.from(BUCKET).download(`${me.id}/${id}`); if (!error) return data;
+  if (navigator.onLine === false || /fetch|network|load failed/i.test(error.message || '')) throw new Error('ยังดาวน์โหลดไฟล์นี้ไม่ได้ ตรวจอินเทอร์เน็ต');
+  if (!Drive.ready()) { hooks?.inDrive(); throw new Error('ไฟล์นี้อยู่ใน Google Drive กดเชื่อม Drive ใหม่เพื่อเปิด'); }
+  const b = await Drive.getAsset(id); if (b) return b; throw new Error('ไฟล์นี้ยังไม่อยู่ใน Google Drive เครื่องที่เพิ่มไฟล์อาจยังส่งไม่เสร็จ');
 }

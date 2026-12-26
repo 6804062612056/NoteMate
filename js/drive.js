@@ -1,0 +1,106 @@
+// Google Drive: pictures, imported PDFs, and a backup file and a PDF of every notebook, in the person's own Drive.
+// A notebook made from a PDF gets no second PDF: the file it came from is there already.
+// The scope is drive.file, so the app sees only the files it made. Handwriting, text and settings still travel through js/sync.js.
+// Google's pass lasts about an hour and cannot be renewed without the person, so everything here must cope with not having one.
+export const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+export const QUIET = 30000; // a whole file is sent every time, so wait until the writing has stopped
+const API = 'https://www.googleapis.com/drive/v3/files', UP = 'https://www.googleapis.com/upload/drive/v3/files', DIR = 'application/vnd.google-apps.folder', PASS = 'nm_drive_pass';
+export const status = { state: 'off', left: 0, at: 0 }; // off, wait, busy, ok, expired, scope, noapi, quota, offline, error
+let me = null, hooks = null, timer = 0, running = null, last = 0, slow = QUIET, next = new Map(), folders = {};
+
+// ---------- what this device remembers ----------
+const get = k => { try { return JSON.parse(localStorage[k] || 'null'); } catch { return null; } }, set = (k, v) => { try { if (v) localStorage[k] = JSON.stringify(v); else delete localStorage[k]; } catch { /* storage is blocked */ } };
+const slot = id => 'nm_drive_' + id, mine = () => me && get(slot(me)), keep = f => { const o = mine(); if (o) { f(o); set(slot(me), o); } };
+export const use = id => { me = id; };
+export const on = () => !!mine();
+const pass = () => { const p = get(PASS); return p && p.id === me && p.until > Date.now() + 60000 ? p.t : null; };
+export const ready = () => on() && !!pass();
+export function grant(id, t) { set(PASS, { id, t, until: Date.now() + 3500000 }); if (!get(slot(id))) set(slot(id), { all: true, todo: {} }); }
+// The person must have let the app use Drive once. Google lets them untick that box while signing in, so it is tried out before it counts.
+export const linked = () => !!mine()?.ok;
+export async function check() { try { await root(); keep(o => { o.ok = true; }); return ''; } catch (e) { if (e.code === 'scope') status.state = 'scope'; return e.code || 'error'; } }
+export const dropPass = () => set(PASS, null);
+export function forget(id) { dropPass(); set(slot(id), null); }
+export const trouble = code => { if (on()) say(['expired', 'scope', 'noapi', 'quota', 'offline'].includes(code) ? code : 'error'); };
+const say = s => { status.state = s; status.left = Object.keys(mine()?.todo || {}).length; hooks?.status(); };
+
+// ---------- talking to Drive ----------
+const fail = (code, m) => Object.assign(new Error(m || code), { code });
+async function call(url, o = {}) {
+  const t = pass(); if (!t) throw fail('expired'); let r;
+  try { r = await fetch(url, { ...o, headers: { ...o.headers, Authorization: 'Bearer ' + t } }); } catch { throw fail('offline'); }
+  if (r.ok) return r; const said = await r.text().catch(() => '');
+  if (r.status === 401) { dropPass(); throw fail('expired'); }
+  if (r.status === 403) { if (/accessNotConfigured|SERVICE_DISABLED/.test(said)) throw fail('noapi'); if (/ACCESS_TOKEN_SCOPE_INSUFFICIENT|insufficientPermissions/.test(said)) { dropPass(); throw fail('scope'); } if (/storageQuotaExceeded/.test(said)) throw fail('quota'); }
+  throw fail(r.status === 404 ? 'gone' : 'error', 'Drive ' + r.status);
+}
+const list = async (props, fields = 'id,name,appProperties') => {
+  const q = [...Object.entries(props).map(([k, v]) => `appProperties has { key='${k}' and value='${v}' }`), 'trashed = false'].join(' and '), out = []; let page = '';
+  do { const r = await (await call(`${API}?${new URLSearchParams({ q, fields: `nextPageToken,files(${fields})`, orderBy: 'modifiedTime desc', pageSize: '200', ...(page && { pageToken: page }) })}`)).json(); out.push(...r.files); page = r.nextPageToken; } while (page); return out;
+};
+const tidy = n => n.replace(/[\/\\\u0000-\u001f]/g, '-').trim() || 'สมุด';
+const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify(body) });
+const makeDir = async (name, parent, props) => (await (await call(API + '?fields=id', json('POST', { name, mimeType: DIR, appProperties: props, ...(parent && { parents: [parent] }) }))).json()).id;
+const folder = (kind, name, parent) => folders[kind] ||= (async () => (await list({ nmKind: kind }))[0]?.id || makeDir(name, await parent?.(), { nmKind: kind }))().catch(e => { delete folders[kind]; throw e; });
+const root = () => folder('root', 'NoteMate'), attached = () => folder('files', 'ไฟล์แนบ', root);
+async function send(id, meta, blob) { // a new file, or a new version of file `id`
+  const url = (id ? `${UP}/${id}` : UP) + '?fields=id,trashed&uploadType=', method = id ? 'PATCH' : 'POST';
+  if (blob.size > 4.5e6) {
+    const to = (await call(url + 'resumable', json(method, meta))).headers.get('Location'); if (!to) throw fail('error', 'no upload address');
+    return (await call(to, { method: 'PUT', headers: { 'Content-Type': blob.type }, body: blob })).json();
+  }
+  const cut = 'nm' + Math.random().toString(36).slice(2) + Date.now().toString(36), body = new Blob([`--${cut}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${cut}\r\nContent-Type: ${blob.type}\r\n\r\n`, blob, `\r\n--${cut}--`]);
+  return (await call(url + 'multipart', { method, headers: { 'Content-Type': 'multipart/related; boundary=' + cut }, body })).json();
+}
+
+// ---------- pictures ----------
+const EXT = { 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/svg+xml': '.svg', 'audio/mp4': '.m4a', 'audio/webm': '.webm' };
+export async function putAsset(id, blob) {
+  const type = (blob.type || 'application/octet-stream').split(';')[0], go = async () => send(null, { name: blob.name ? tidy(blob.name) : id + (EXT[type] || ''), mimeType: type, parents: [await attached()], appProperties: { nmAsset: id } }, blob.type ? blob : new Blob([blob], { type }));
+  if ((await list({ nmAsset: id }, 'id')).length) return; // it got there, only the answer was lost
+  try { await go(); } catch (e) { if (e.code !== 'gone') throw e; folders = {}; await go(); } // the folder was thrown away in Drive
+}
+export async function getAsset(id) { const [f] = await list({ nmAsset: id }); return f ? (await call(`${API}/${f.id}?alt=media`)).blob() : null; }
+
+// ---------- notebooks ----------
+export function begin(h) {
+  hooks = h; if (!on()) return say('off');
+  if (mine().all) keep(o => { for (const b of h.books()) o.todo[b] ||= 1; delete o.all; });
+  if (!pass()) return say('expired'); say('wait'); plan(4000);
+}
+export const rescan = () => keep(o => { o.all = true; }); // look at every notebook when the app opens next
+export function touched(nb) { if (!nb || !on()) return; last = Date.now(); keep(o => { o.todo[nb] = (o.todo[nb] || 0) + 1; }); if (running) return; if (!pass()) return status.state === 'scope' || say('expired'); if (['ok', 'wait'].includes(status.state)) say('wait'); plan(QUIET); }
+const plan = ms => { clearTimeout(timer); timer = setTimeout(() => now(), ms); };
+export function back() { if (on() && pass() && Object.keys(mine().todo).length) plan(Math.max(2000, QUIET - (Date.now() - last))); }
+export function now(asked) {
+  if (!on() || !hooks) return Promise.resolve(status.state); clearTimeout(timer); if (running) return running;
+  if (!pass()) { if (status.state !== 'scope') say('expired'); return Promise.resolve(status.state); }
+  const job = () => round(asked).then(() => { slow = QUIET; }, e => { if (e.code === 'paused') return say('wait'); console.warn('drive', e.code, e.message); say(['expired', 'scope', 'noapi', 'quota', 'offline'].includes(e.code) ? e.code : 'error'); slow = Math.min(slow * 2, 900000); });
+  return running = (navigator.locks ? navigator.locks.request('nm-drive', { ifAvailable: true }, l => l && job()) : job()).then(() => status.state).finally(() => { running = null; if (on() && pass() && Object.keys(mine().todo).length) plan(['wait', 'busy'].includes(status.state) ? QUIET : slow); });
+}
+async function round(asked) {
+  const from = Date.now(), still = () => { if (!asked && last > from) throw fail('paused'); }; say('busy'); await hooks.before(); let bad = null;
+  for (const [nb, n] of Object.entries(mine()?.todo || {})) {
+    still(); if (!asked && next.get(nb) > Date.now()) continue;
+    try { await save(nb, still); } catch (e) { if (['paused', 'expired', 'scope', 'noapi', 'quota', 'offline'].includes(e.code)) throw e; bad = e; continue; }
+    keep(o => { if (o.todo[nb] === n) delete o.todo[nb]; }); say('busy');
+  }
+  if (bad) throw bad; if (!on()) return; status.at = Date.now(); say(Object.keys(mine().todo).length ? 'wait' : 'ok');
+}
+const digest = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join('');
+async function save(nb, still) {
+  if (hooks.name(nb) == null) return; // deleted here: what is in Drive stays
+  const name = tidy(hooks.name(nb));
+  const note = new Blob([await hooks.note(nb)], { type: 'application/json' }), hash = await digest(note); still();
+  for (let again = 0; ; again++) try {
+    const have = Object.fromEntries((await list({ nmBook: nb })).reverse().map(f => [f.appProperties.nmKind, f])); let dir = have.dir?.id; // another device may have sent this already
+    if (!dir) dir = await makeDir(name, await root(), { nmKind: 'dir', nmBook: nb }); else if (have.dir.name !== name) await call(`${API}/${dir}`, json('PATCH', { name }));
+    for (const [kind, ext, make] of [['note', '.notemate', () => note], ['pdf', '.pdf', () => hooks.pdf(nb, still)]]) {
+      const f = have[kind]; if (f && f.appProperties.nmHash === hash && f.name === name + ext) continue; const b = await make(); still(); if (!b) continue;
+      await send(f?.id, { name: name + ext, mimeType: b.type, appProperties: { nmKind: kind, nmBook: nb, nmHash: hash }, ...(!f && { parents: [dir] }) }, b); next.set(nb, Date.now() + b.size / 100); // 10 more seconds of rest for each MB
+    }
+    return;
+  } catch (e) { if (e.code !== 'gone' || again) throw e; folders = {}; }
+}
+export const copies = async () => (await list({ nmKind: 'note' }, 'id,name,modifiedTime,size')).map(f => ({ id: f.id, name: f.name.replace(/\.notemate$/, ''), at: Date.parse(f.modifiedTime), size: +f.size }));
+export const fetchCopy = async id => (await call(`${API}/${id}?alt=media`)).blob();

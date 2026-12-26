@@ -33,6 +33,7 @@ export const curPage = () => pageAt(app.page);
 export const view = V;
 
 export function mount(el) {
+  addEventListener('pagehide', keepText); document.addEventListener('visibilitychange', () => document.hidden && keepText());
   box = el; base = h('canvas'); live = h('canvas', { class: 'live' }); el.append(base, live);
   bc = base.getContext('2d', { alpha: false }); lc = live.getContext('2d', { desynchronized: true });
   new ResizeObserver(() => { const r = el.getBoundingClientRect(); if (!r.width) return; const first = !W, was = W; W = r.width; H = r.height; D = Math.min(devicePixelRatio || 1, 2.5); for (const c of [base, live]) { c.width = Math.round(W * D); c.height = Math.round(H * D); } const wide = (side() ? curPage()?.w || maxW : maxW) * V.z; if (first || V.fit || (wide <= was && wide > W)) fit(); clampV(); moved(); paint(); paintLive(); }).observe(el);
@@ -43,7 +44,7 @@ export function mount(el) {
   for (const ev of ['touchstart', 'touchmove', 'gesturestart', 'gesturechange', 'contextmenu']) live.addEventListener(ev, e => e.preventDefault(), { passive: false });
   live.addEventListener('wheel', e => { e.preventDefault(); if (e.ctrlKey || e.metaKey) zoomAt(V.z * Math.exp(-e.deltaY * .01), e.offsetX, e.offsetY); else pan(-e.deltaX, -e.deltaY); }, { passive: false });
   on('change', ({ kind, id }) => { if (app.view !== 'editor') return; if (kind !== 'folders') { if (sel) { const p = S.pages.get(sel.pid); if (!p || ![...sel.ids].some(i => p.items.some(x => x.id === i))) select(null); else placeBar(); } relayoutPages(); redraw(); } });
-  on('image', () => { bmp.clear(); redraw(); });
+  on('image', id => { for (const [k, b] of bmp) if (b.p.bg === id || b.p.items.some(i => i.src === id)) bmp.delete(k); redraw(); });
   document.fonts?.addEventListener?.('loadingdone', () => { S.pages.forEach(p => K.relayout(p.items)); bmp.clear(); redraw(); });
   requestAnimationFrame(loop);
 }
@@ -182,7 +183,7 @@ function placeBar() {
 
 // The circled part of a page as a picture; what lies outside the loop is faded.
 export async function cropLoop(p, loop) {
-  await Promise.all([p.bg, ...p.items.map(i => i.src)].filter(Boolean).map(i => loadImage(i).catch(() => 0)));
+  await Promise.all(p.items.map(i => i.src).filter(Boolean).map(i => loadImage(i).catch(() => 0))); if (p.bg) await loadImage(p.bg).catch(() => 0); // the background last: a PDF page is not kept for long
   const xs = loop.map(q => q[0]), ys = loop.map(q => q[1]), x = Math.max(0, Math.min(...xs) - 14), y = Math.max(0, Math.min(...ys) - 14), X = Math.min(p.w, Math.max(...xs) + 14), Y = Math.min(p.h, Math.max(...ys) + 14), k = Math.min(3, 1300 / Math.max(X - x, Y - y));
   const cv = h('canvas'); cv.width = Math.max(8, (X - x) * k); cv.height = Math.max(8, (Y - y) * k); const c = cv.getContext('2d'); c.scale(k, k); c.translate(-x, -y); K.drawPage(c, p);
   c.beginPath(); c.rect(x - 1, y - 1, X - x + 2, Y - y + 2); loop.forEach((q, i) => i ? c.lineTo(...q) : c.moveTo(...q)); c.closePath(); c.fillStyle = K.isDark(p) ? 'rgba(34,36,43,.8)' : 'rgba(255,255,255,.8)'; c.fill('evenodd');
@@ -191,27 +192,37 @@ export async function cropLoop(p, loop) {
 
 // ---------- text editing ----------
 export function editText(it, pid) {
-  commitText(); const isNew = !it.id; textEd = { it, pid, id: it.id, isNew }; if (it.id) select(null);
+  commitText(); const isNew = !it.id; textEd = { it, pid, id: it.id, isNew, was: it.text || '', look: it, step: uid('text:') }; if (it.id) select(null);
   const ta = textEd.ta = h('textarea', { id: 'textbox', spellcheck: 'false', 'aria-label': 'ข้อความบนหน้า' }); ta.value = it.text;
   const pad = it.t === 'note' ? 18 : 0;
   ta.style.cssText = `width:${it.w}px;padding:${pad}px;font:${it.b ? 700 : 400} ${it.size}px/1.5 ${K.FONTS[it.font] || K.FONTS.sans};color:${it.c};text-align:${it.align || 'left'};background:${it.t === 'note' ? it.bg : 'transparent'}`;
-  box.append(ta); ta.oninput = grow; ta.onblur = () => setTimeout(() => textEd?.ta === ta && document.activeElement !== ta && commitText(), 120);
+  box.append(ta); ta.oninput = () => { grow(); saveSoon(); }; ta.onblur = () => setTimeout(() => textEd?.ta === ta && document.activeElement !== ta && commitText(), 120);
   ta.onkeydown = e => { if (e.key === 'Escape') commitText(); e.stopPropagation(); };
   textEd.bar = textBar(); grow(); placeText(); ta.focus({ preventScroll: true }); redraw();
   if (matchMedia('(pointer:coarse)').matches) { const i = nbOf().pages.indexOf(pid), y = (tops[i] + it.y - V.y) * V.z; if (y > H * .35) pan(0, H * .25 - y); } // keep the line above the keyboard
 }
 function textBar() {
-  const b = h('div', { id: 'textbar', role: 'toolbar', 'aria-label': 'จัดข้อความ' }), set = o => { const t = textEd; t.it = { ...t.it, ...o }; t.styled = true; Object.assign(t.ta.style, { font: `${t.it.b ? 700 : 400} ${t.it.size}px/1.5 ${K.FONTS[t.it.font] || K.FONTS.sans}`, color: t.it.c }); grow(); };
+  const b = h('div', { id: 'textbar', role: 'toolbar', 'aria-label': 'จัดข้อความ' }), set = o => { const t = textEd; t.it = { ...t.it, ...o }; Object.assign(t.ta.style, { font: `${t.it.b ? 700 : 400} ${t.it.size}px/1.5 ${K.FONTS[t.it.font] || K.FONTS.sans}`, color: t.it.c }); grow(); saveSoon(); };
   b.append(keysButton(() => textEd.ta), h('button', { type: 'button', class: 'ib', 'aria-label': 'ตัวเล็กลง', onclick: () => set({ size: Math.max(10, textEd.it.size - 4) }) }, 'ก−'), h('button', { type: 'button', class: 'ib', 'aria-label': 'ตัวใหญ่ขึ้น', onclick: () => set({ size: Math.min(160, textEd.it.size + 4) }) }, 'ก+'), h('button', { type: 'button', class: 'ib', 'aria-label': 'ตัวหนา', onclick: () => set({ b: !textEd.it.b }) }, h('b', null, 'ห')),
     ...COLORS.slice(0, 4).map(c => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': 'สี ' + c, onclick: () => set({ c }) })), btn('done', 'เสร็จ', () => commitText()));
   b.addEventListener('pointerdown', e => e.preventDefault()); b.addEventListener('mousedown', e => e.preventDefault()); box.append(b); return b;
 }
 function grow() { const { ta, it } = textEd; ta.style.height = '0'; ta.style.height = Math.max(ta.scrollHeight, it.t === 'note' ? it.h || 160 : 0) + 'px'; }
 function placeText() { if (!textEd) return; const { it, pid, ta } = textEd, p = S.pages.get(pid), i = nbOf()?.pages.indexOf(pid); if (!p || i < 0) return; ta.style.transform = `translate(${(xs[i] + it.x - V.x) * V.z}px,${(tops[i] + it.y - V.y) * V.z}px) scale(${V.z}) rotate(${it.rot || 0}rad)`; }
+// The page gets the words while they are being typed, so closing the app in the middle loses nothing. All saves of one box are one step to undo.
+let textTimer = 0;
+const saveSoon = () => { clearTimeout(textTimer); textTimer = setTimeout(keepText, 400); };
+export function keepText(last) {
+  const t = textEd, p = t && S.pages.get(t.pid); clearTimeout(textTimer); if (!p) return;
+  const text = t.ta.value.replace(/\s+$/, ''), blank = t.isNew && t.it.t === 'note', there = t.id && p.items.some(i => i.id === t.id);
+  if (text === t.was && t.it === t.look && !(last === true && blank && !t.id)) return;
+  if (!text && !blank && last !== true) return; // emptied for the moment: decide when the box closes
+  t.was = text; t.look = t.it; if (!text && !blank && !there) return;
+  t.id ||= uid('i'); const it = { ...t.it, id: t.id, text };
+  tx('ข้อความ', () => setItems(t.pid, !text && !blank ? p.items.filter(i => i.id !== t.id) : there ? p.items.map(i => i.id === t.id ? it : i) : [...p.items, it]), t.step);
+}
 export function commitText() {
-  if (!textEd) return; const { it, pid, ta, isNew, styled, bar: tb } = textEd; textEd = null; tb.remove(); scrollTo(0, 0); clampV(); const text = ta.value.replace(/\s+$/, ''); ta.remove(); redraw();
-  const p = S.pages.get(pid); if (!p || (text === it.text && !isNew && !styled)) return;
-  tx('ข้อความ', () => { if (isNew) { if (text || it.t === 'note') setItems(pid, [...p.items, { ...it, id: uid('i'), text }]); } else setItems(pid, text ? p.items.map(i => i.id === it.id ? { ...it, text } : i) : p.items.filter(i => i.id !== it.id)); });
+  if (!textEd) return; keepText(true); const { ta, bar: tb } = textEd; textEd = null; tb.remove(); ta.remove(); scrollTo(0, 0); clampV(); redraw();
 }
 
 // ---------- pointers ----------

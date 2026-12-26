@@ -1,10 +1,14 @@
 // Screens: library, editor chrome, wiring.
-import { S, app, on, emit, boot, flush, saving, undo, redo, canUndo, canRedo, saveSettings, localBooks, moveLocal } from './store.js';
+import { S, app, on, emit, boot, flush, saving, undo, redo, canUndo, canRedo, saveSettings, localBooks, moveLocal, ensure, image } from './store.js';
 import * as E from './editor.js';
 import * as K from './ink.js';
 import { C, run, library, importFiles, loadTabs, COVER_COLORS } from './commands.js';
 import * as AI from './claude.js';
 import * as Sync from './sync.js';
+import * as Drive from './drive.js';
+import * as F from './files.js';
+import { guard, closed } from './gate.js';
+import { isPdf } from './pdfs.js';
 import * as A from './audio.js';
 import * as D from './study.js';
 import * as Keys from './keys.js';
@@ -12,7 +16,7 @@ import * as Shot from './preview.js';
 import { $, h, icon, btn, toast, menu, popover, closePop, dialog, askText, pick, line, group } from './ui.js';
 
 const go = (n, i) => run(n, i, { progress: (a, b) => toast(`กำลังทำหน้า ${a} จาก ${b}`) }).catch(e => { if (e?.code === 'declined' || e?.name === 'AbortError') return; console.error(e); toast(/^[\x00-\x7f]*$/.test(e.message || '') ? 'ทำไม่สำเร็จ ลองอีกครั้ง' : e.message); });
-const imp = async folder => { const f = await pick('application/pdf,image/*,.json,application/json', true); if (!f.length) return; toast('กำลังนำเข้า…'); try { await importFiles(f, { folder, progress: (a, b) => toast(`กำลังนำเข้าหน้า ${a} จาก ${b}`) }); toast('นำเข้าแล้ว'); } catch (e) { console.error(e); toast('นำเข้าไม่สำเร็จ: ' + e.message); } };
+const imp = async folder => { const f = await pick('application/pdf,image/*,.json,application/json,.notemate,application/octet-stream', true); if (!f.length) return; toast('กำลังนำเข้า…'); try { await importFiles(f, { folder, progress: (a, b) => toast(`กำลังนำเข้าหน้า ${a} จาก ${b}`) }); toast('นำเข้าแล้ว'); } catch (e) { console.error(e); toast('นำเข้าไม่สำเร็จ: ' + e.message); } };
 window.notemate = { run, commands: () => Object.entries(C).map(([name, [, description, input_schema]]) => ({ name, description, input_schema })) };
 
 // ---------- library ----------
@@ -23,10 +27,11 @@ function drawSide() {
   const nb = [...S.notebooks.values()], live = nb.filter(n => !n.trashed), kids = (p, d) => [...S.folders.values()].filter(x => x.parent === p).sort((a, b) => a.name.localeCompare(b.name, 'th')).flatMap(x => [item('folder', x.name, { kind: 'folder', id: x.id }, live.filter(n => n.folder === x.id).length, d), ...kids(x.id, d + 1)]);
   $('#side').replaceChildren(h('h1', null, 'NoteMate'), h('nav', null, item('all', 'สมุดทั้งหมด', { kind: 'all' }, live.length), item('star', 'รายการโปรด', { kind: 'fav' }, live.filter(n => n.fav).length), item('cards', 'การ์ดทบทวน', { kind: 'decks' }, S.decks.size), kids(null, 0),
     h('button', { type: 'button', class: 'nav', onclick: async () => { const n = await askText('โฟลเดอร์ใหม่'); if (n) go('create_folder', { name: n, parent: filterOf() }); } }, icon('plus', 22), h('span', null, 'โฟลเดอร์ใหม่')), item('trash', 'ถังขยะ', { kind: 'trash' }, nb.length - live.length)),
-    h('div', { class: 'foot' }, h('p', { id: 'saved' }, savedText()), h('button', { type: 'button', class: 'nav', onclick: () => prefs(Sync.enabled ? 'me' : 'ai') }, icon('gear', 22), h('span', null, 'ตั้งค่า'))));
+    h('div', { class: 'foot' }, h('p', { id: 'saved' }, savedText()), h('button', { type: 'button', class: 'nav', onclick: () => prefs(Sync.enabled ? 'me' : 'ai') }, icon('gear', 22), h('span', null, 'ตั้งค่า')),
+      h('button', { type: 'button', class: 'nav', id: 'redrive', hidden: Drive.status.state !== 'expired', onclick: linkDrive }, icon('cloud', 22), h('span', null, 'เชื่อม Drive ใหม่'))));
 }
 const savedText = () => saving.temp ? 'บันทึกบนเครื่องนี้ไม่ได้ ข้อมูลจะหายเมื่อปิดหน้า' : ({ saved: 'บันทึกแล้ว', dirty: 'กำลังบันทึก…', error: 'บันทึกไม่สำเร็จ กำลังลองใหม่' })[saving.state] + ' · ' + saving.where + (Sync.account() ? ' · ' + syncText() : '');
-const syncText = () => ({ busy: Sync.status.left ? `กำลังซิงก์ เหลือ ${Sync.status.left} รายการ` : 'กำลังซิงก์', ok: 'ซิงก์แล้ว', offline: 'ออฟไลน์ จะซิงก์เมื่อมีเน็ต', error: 'ซิงก์ไม่สำเร็จ จะลองใหม่', signin: 'ต้องล็อกอินใหม่เพื่อซิงก์' })[Sync.status.state] + (Sync.status.old ? ' แต่ฐานข้อมูลยังเป็นรุ่นเก่า การตั้งค่ากับคีย์จึงยังไม่ตามไปเครื่องอื่น' : '');
+const syncText = () => ({ busy: Sync.status.left ? `กำลังซิงก์ เหลือ ${Sync.status.left} รายการ` : 'กำลังซิงก์', ok: 'ซิงก์แล้ว', offline: 'ออฟไลน์ จะซิงก์เมื่อมีเน็ต', error: 'ซิงก์ไม่สำเร็จ จะลองใหม่', signin: 'ต้องล็อกอินใหม่เพื่อซิงก์' })[Sync.status.state] + (Sync.status.files ? ` · อีก ${Sync.status.files} ไฟล์รอส่งเข้า Drive` : '') + (Sync.status.old ? ' แต่ฐานข้อมูลยังเป็นรุ่นเก่า การตั้งค่ากับคีย์จึงยังไม่ตามไปเครื่องอื่น' : '');
 const cover = n => h('div', { class: 'cover k-' + n.cover.k, style: `--c:${n.cover.c};--t:${lum(n.cover.c) > .55 ? '#16181f' : '#fff'}` }, h('b', null, n.name));
 const lum = c => { const v = c.length < 7 ? [...c.slice(1, 4)].map(x => parseInt(x + x, 16)) : [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return (v[0] * .299 + v[1] * .587 + v[2] * .114) / 255; };
 const ago = t => { const d = (Date.now() - t) / 6e4; return d < 1 ? 'เมื่อสักครู่' : d < 60 ? `${d | 0} นาทีก่อน` : d < 1440 ? `${d / 60 | 0} ชม.ก่อน` : new Date(t).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }); };
@@ -67,7 +72,32 @@ const newMenu = at => menu(at, [['all', 'สมุด', newBook], ['ball', 'โ�
 function accountForm() {
   const me = Sync.account(), b = (t, f, c = 'sec') => h('button', { type: 'button', class: c, onclick: f }, t), say = h('small', { role: 'status', id: 'sync-say' }, me ? syncText() : 'เก็บสมุดไว้ในบัญชีและเปิดต่อได้จากเครื่องอื่น'), log = () => Sync.signIn().catch(e => toast(e.message));
   return [group(null, h('div', { class: 'line who' }, h('i', { class: 'face', 'aria-hidden': 'true' }, me ? (me.email[0] || '?').toUpperCase() : icon('user', 26)), h('span', { class: 'what' }, me ? me.email : 'ยังไม่ได้ล็อกอิน', say), me ? null : b('ล็อกอินด้วย Google', async () => { await flush(); log(); }, 'pri')),
-    me && h('div', { class: 'line' }, h('span', { class: 'what' }, 'สมุดและการตั้งค่า', h('small', null, 'ซิงก์เองทุกเครื่องที่ล็อกอินบัญชีนี้')), Sync.status.state === 'signin' ? b('ล็อกอินใหม่', log) : b('ซิงก์ตอนนี้', async () => { say.textContent = 'กำลังซิงก์'; await flush(); await Sync.now(); say.textContent = syncText(); })), me && h('div', { class: 'line' }, h('span', { class: 'what' }, 'เลิกใช้บัญชีบนเครื่องนี้'), b('ออกจากระบบ', leave)))];
+    me && h('div', { class: 'line' }, h('span', { class: 'what' }, 'สมุดและการตั้งค่า', h('small', null, 'ซิงก์เองทุกเครื่องที่ล็อกอินบัญชีนี้')), Sync.status.state === 'signin' ? b('ล็อกอินใหม่', log) : b('ซิงก์ตอนนี้', async () => { say.textContent = 'กำลังซิงก์'; await flush(); Sync.retryFiles(); await Sync.now(); say.textContent = syncText(); })), me && h('div', { class: 'line' }, h('span', { class: 'what' }, 'เลิกใช้บัญชีบนเครื่องนี้'), b('ออกจากระบบ', leave))),
+    me && driveForm()];
+}
+const driveText = () => { const n = Drive.status.left, k = Sync.status.files, w = [k && `เหลือ ${k} ไฟล์`, n && `เหลือ ${n} เล่ม`].filter(Boolean).join(' '); return ({ off: 'เก็บรูป PDF และไฟล์สำรองของทุกสมุดไว้ใน Drive ของคุณเอง', wait: `จะส่งหลังหยุดเขียน 30 วินาที ${w}`, busy: `กำลังส่ง ${w}`, ok: k ? `กำลังส่ง ${w}` : 'ทุกสมุดอยู่ใน Drive แล้ว', expired: `Google ให้สิทธิ์ครั้งละราว 1 ชั่วโมง กดเชื่อมใหม่เพื่อส่งต่อ ${w}`, scope: 'ยังไม่ได้รับอนุญาต กดเชื่อมใหม่แล้วติ๊กช่อง Google Drive', noapi: 'โปรเจกต์ Google Cloud ยังไม่ได้เปิด Google Drive API', quota: 'พื้นที่ใน Google Drive เต็ม', offline: 'ออฟไลน์ จะส่งเมื่อมีเน็ต', error: 'ส่งไม่สำเร็จ จะลองใหม่เอง' })[Drive.status.state].trim(); };
+const linkDrive = async () => { E.commitText(); await flush(); Sync.signIn(true).catch(e => toast(e.message)); };
+function driveForm() {
+  const b = (t, f, c = 'sec') => h('button', { type: 'button', class: c, onclick: f }, t), l = (t, hint, c) => h('div', { class: 'line' }, h('span', { class: 'what' }, t, hint), c), off = !Drive.on(), stale = ['expired', 'scope'].includes(Drive.status.state);
+  return group('Google Drive', l(off ? 'เก็บลง Google Drive' : 'โฟลเดอร์ NoteMate', h('small', { role: 'status', id: 'drive-say' }, driveText()), off ? b('เชื่อม Drive', linkDrive, 'pri') : stale ? b('เชื่อมใหม่', linkDrive, 'pri') : b('ส่งตอนนี้', () => { Sync.retryFiles(); Drive.now(true); })),
+    !off && !stale && l('นำสมุดกลับจาก Drive', h('small', null, 'ได้เป็นสมุดเล่มใหม่ เล่มเดิมไม่ถูกทับ'), b('เลือกสมุด', fromDrive)));
+}
+async function fromDrive() {
+  toast('กำลังดูใน Drive…'); let l; try { l = await Drive.copies(); } catch (e) { console.warn(e); return toast('เปิด Drive ไม่ได้ ลองอีกครั้ง'); } if (!l.length) return toast('ยังไม่มีไฟล์สมุดใน Drive');
+  const f = h('div', { class: 'lines' }, l.map((x, i) => h('label', { class: 'line' }, h('span', { class: 'what' }, x.name, h('small', null, `${new Date(x.at).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })} · ${(x.size / 1e6).toFixed(1)} MB`)), h('input', { type: 'checkbox', class: 'switch', role: 'switch', value: String(i) }))));
+  if (!await dialog('นำสมุดกลับจาก Drive', f, [['ยกเลิก', null], ['นำกลับ', true]])) return; const pickd = [...f.querySelectorAll(':checked')].map(i => l[i.value]); let n = 0;
+  for (const x of pickd) try { toast(`กำลังนำกลับ ${x.name}`); n += await F.restore(await Drive.fetchCopy(x.id)); } catch (e) { console.error(e); toast(`นำ ${x.name} กลับไม่สำเร็จ`); return; } if (n) toast(`นำกลับแล้ว ${n} เล่ม`);
+}
+function startDrive() {
+  if (!Sync.account() || saving.temp) return;
+  on('change', ({ kind, id }) => { if (kind === 'notebooks') Drive.touched(id); else if (kind === 'pages') Drive.touched(S.pages.get(id)?.nb); else if (kind === 'recs') Drive.touched(S.recs.get(id)?.nb); });
+  Drive.begin({
+    books: () => [...S.notebooks.values()].filter(n => !n.trashed).map(n => n.id), name: id => S.notebooks.get(id)?.name, before: async () => { await flush(); await Sync.now(); }, note: id => F.backup([id], false, true),
+    pdf: async (id, still) => { const n = S.notebooks.get(id); await ensure(id); const ps = n.pages.map(i => S.pages.get(i)).filter(Boolean); return ps.some(p => isPdf(p.bg)) ? null : F.exportPdf(ps, still, true); },
+    status: () => { const e = $('#drive-say'), r = $('#redrive'); if (e) e.textContent = driveText(); if (r) r.hidden = Drive.status.state !== 'expired'; },
+  });
+  addEventListener('online', Drive.back); document.addEventListener('visibilitychange', () => document.hidden || Drive.back());
+  let told = 0; on('indrive', () => { if (Date.now() - told > 60000) { told = Date.now(); toast('รูปหรือ PDF นี้อยู่ใน Google Drive กดเชื่อม Drive ใหม่ในคลังสมุดหรือตั้งค่าเพื่อเปิด'); } });
 }
 async function leave() {
   await flush(); await Sync.now(); const n = Sync.status.left;
@@ -76,7 +106,7 @@ async function leave() {
 }
 async function offerMove() {
   const n = await localBooks().catch(() => 0); if (!n) return;
-  if (await dialog('ย้ายสมุดเข้าบัญชี?', h('p', null, `เครื่องนี้มีสมุด ${n} เล่มที่ทำไว้ก่อนล็อกอิน ย้ายเข้าบัญชีแล้วจะเปิดได้จากทุกเครื่อง ถ้ายังไม่ย้าย สมุดจะอยู่ที่เดิมและเห็นเมื่อออกจากระบบ`), [['ยังไม่ย้าย', null], ['ย้าย', true]])) { toast('กำลังย้าย…'); await moveLocal().catch(e => { console.error(e); toast('ย้ายไม่ครบ ของเดิมยังอยู่ในเครื่อง ลองอีกครั้ง'); }); }
+  if (await dialog('ย้ายสมุดเข้าบัญชี?', h('p', null, `เครื่องนี้มีสมุด ${n} เล่มที่ทำไว้ก่อนล็อกอิน ย้ายเข้าบัญชีแล้วจะเปิดได้จากทุกเครื่อง ถ้ายังไม่ย้าย สมุดจะอยู่ในเครื่องนี้และแอปจะถามอีกครั้งเมื่อเปิดครั้งหน้า`), [['ยังไม่ย้าย', null], ['ย้าย', true]])) { toast('กำลังย้าย…'); if (Drive.on()) Drive.rescan(); await moveLocal().catch(e => { console.error(e); toast('ย้ายไม่ครบ ของเดิมยังอยู่ในเครื่อง ลองอีกครั้ง'); }); }
 }
 const scene = shot => (v, t) => h('span', { class: 'scene' }, shot(v), h('b', null, t)); // a small drawing of what the choice does
 const shade = () => S.settings.theme === 'auto' ? matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light' : S.settings.theme;
@@ -133,7 +163,7 @@ function findIn(at) {
 let thumbs = new Map(), io, onlyMarked = false;
 function drawPages() {
   const el = $('#pages'); if (el.hidden) return; const n = S.notebooks.get(app.nb); if (!n) return;
-  io?.disconnect(); io = new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting) return; const p = S.pages.get(e.target.dataset.id); if (!p) return; let t = thumbs.get(p.id); if (t?.p !== p || t.e !== epoch) thumbs.set(p.id, t = { p, e: epoch, cv: E.thumb(p, 260) }); e.target.replaceChildren(t.cv); }), { root: el, rootMargin: '300px' });
+  io?.disconnect(); io = new IntersectionObserver(es => es.forEach(e => { e.target.seen = false; if (!e.isIntersecting) return; const p = S.pages.get(e.target.dataset.id); if (!p) return; let t = thumbs.get(p.id); if (t?.p !== p || t.e !== epoch || !t.ok) thumbs.set(p.id, t = { p, e: epoch, cv: E.thumb(p, 260), ok: !p.bg || !!image(p.bg, 260) }); e.target.seen = true; e.target.replaceChildren(t.cv); }), { root: el, rootMargin: '300px' });
   const y = el.scrollTop; el.replaceChildren(h('header', null, h('b', null, 'หน้า'), btn('mark', 'ดูเฉพาะหน้าที่คั่นไว้', () => { onlyMarked = !onlyMarked; drawPages(); }, { class: 'ib', 'aria-pressed': String(onlyMarked) }), btn('plus', 'เพิ่มหน้า', e => addMenu(e.currentTarget)), btn('x', 'ปิด', () => togglePages(false))), onlyMarked && !n.pages.some(i => S.pages.get(i)?.mark) ? h('small', null, 'ยังไม่มีหน้าที่คั่นไว้') : '', h('ol', null, n.pages.map((id, i) => { const p = S.pages.get(id); if (onlyMarked && !p?.mark) return null; const t = h('button', { type: 'button', class: 'th', 'data-id': id, style: `aspect-ratio:${p?.w || 1}/${p?.h || 1.414}`, 'aria-label': 'ไปหน้า ' + (i + 1), 'aria-current': i === app.page ? 'page' : null, onclick: () => go('go_to_page', { page: i + 1 }) }); io.observe(t); return h('li', null, t, h('div', null, h('span', null, (p?.mark ? '★ ' : '') + (i + 1) + (p?.title ? ' ' + p.title : '')), btn('more', 'ตัวเลือกหน้า ' + (i + 1), e => pageMenu(e.currentTarget, id, i)))); }))); el.scrollTop = y;
 }
 let epoch = 0; const togglePages = v => { const el = $('#pages'); el.hidden = v == null ? !el.hidden : !v; drawPages(); el.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' }); };
@@ -154,7 +184,9 @@ async function start() {
   for (const k in act) $('#' + k).onclick = act[k]; for (const b of document.querySelectorAll('.ask-claude')) b.onclick = () => AI.toggle();
   E.mount($('#desk')); AI.mount($('#claude')); look();
   let came = null; try { came = await boot(); } catch (e) { console.error(e); $('#loading').replaceChildren(h('p', null, 'เปิดข้อมูลสมุดไม่ได้ ตรวจอินเทอร์เน็ตแล้วโหลดหน้าใหม่'), h('button', { type: 'button', class: 'pri', onclick: () => location.reload() }, 'โหลดใหม่')); return; }
-  $('#loading').remove(); loadTabs(); look(); drawAll(); AI.adopt(); if (came === 'new') offerMove(); else if (came) toast(came);
+  $('#loading').remove(); loadTabs(); look(); drawAll(); AI.adopt(); startDrive();
+  guard(came === 'new' ? '' : came, () => { if (came && came !== 'new') toast(came); if (Sync.account()) offerMove(); });
+  on('image', id => { for (const t of document.querySelectorAll('#pages .th')) { const p = t.seen && S.pages.get(t.dataset.id); if (p?.bg === id && !thumbs.get(p.id)?.ok) { io.unobserve(t); io.observe(t); } } }); // a page of the list whose background was not there yet
   let q = 0; const soon = () => { if (!q) q = requestAnimationFrame(() => { q = 0; if (app.view === 'library') drawLibrary(); else { drawTop(); drawPages(); } }); };
   on('nav', () => { closePop(); drawAll(); }); on('change', soon); on('change', ({ kind }) => { if (kind === 'notebooks' && app.view === 'editor' && !S.notebooks.has(app.nb)) library(); }); on('history', () => app.view === 'editor' && drawTop()); on('tool', () => app.view === 'editor' && drawRail()); on('settings', look); on('prefs', k => { if (!document.querySelector('.prefs')) prefs(k); }); on('replay', E.redraw); on('keep', () => D.keep(go)); on('rec', () => $('#mic').setAttribute('aria-pressed', String(!!app.rec))); on('saving', () => { const e = $('#saved'); if (e) e.textContent = savedText(); $('#warn').hidden = saving.state !== 'error'; });
   let pg = -1; const n0 = () => E.curPage()?.id; on('view', () => { drawTop(); if (pg !== app.page) { pg = app.page; $('#pages').querySelectorAll('.th').forEach(t => t.dataset.id === n0() ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current')); } });
@@ -171,11 +203,11 @@ addEventListener('keydown', e => {
 addEventListener('beforeunload', () => { flush(); });
 // Only after start(): a reload while a sign-in is being finished would lose it. (#sw turns this on for tests on localhost.)
 start().finally(() => { if (!window.claude?.use && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hash === '#sw')) installed(); });
-// Works offline from a stored copy, and moves to a new version by itself: at once in the library just after opening, otherwise when the person taps the note.
+// Opens fast from a stored copy, and moves to a new version by itself: at once in the library just after opening, otherwise when the person taps the note.
 async function installed() {
   const had = !!navigator.serviceWorker.controller, t0 = performance.now(); let told = false;
   navigator.serviceWorker.addEventListener('controllerchange', async () => {
-    if (!had || told) return; told = true; const swap = async () => { await flush(); location.reload(); };
+    if (!had || told) return; told = true; const swap = async () => { await flush(); location.reload(); }; if (closed()) return swap();
     if (performance.now() - t0 < 10000 && app.view === 'library' && !document.querySelector('dialog') && $('#claude').hidden) return swap();
     document.body.append(h('button', { type: 'button', id: 'newver', onclick: swap }, 'มีเวอร์ชันใหม่ แตะเพื่อเปิด'));
   });

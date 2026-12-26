@@ -1,5 +1,6 @@
 // State, undo history and storage. Every record is immutable: edits replace the object.
 import * as Sync from './sync.js';
+import { isPdf, drawPdf, dropped } from './pdfs.js';
 export const uid = p => p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 export const S = { folders: new Map(), notebooks: new Map(), pages: new Map(), recs: new Map(), decks: new Map(), elems: new Map(), settings: { finger: 'auto', bar: 'top', theme: 'auto', scroll: 'vertical', ai_side: 'right', ai_width: 350, scribble: 'off' } };
 export const app = { view: 'library', nb: null, page: 0, tabs: [], filter: { kind: 'all' } };
@@ -16,7 +17,8 @@ export function tx(label, fn, group) {
   open = { label, group, ch: new Map() };
   try { return fn(); } finally {
     const e = open; open = null;
-    if (e.ch.size) { past.push(e); if (past.length > 300) past.shift(); future.length = 0; emit('history'); }
+    const top = past.at(-1); if (e.ch.size && group?.startsWith('text:') && top?.group === group) { for (const [k, c] of e.ch) { const t = top.ch.get(k); if (t) t.after = c.after; else top.ch.set(k, c); } future.length = 0; emit('history'); } // one text box is one step to undo, however often it was saved
+    else if (e.ch.size) { past.push(e); if (past.length > 300) past.shift(); future.length = 0; emit('history'); }
   }
 }
 export function put(kind, id, obj) {
@@ -108,10 +110,10 @@ async function idbBackend(me = null) {
         set('outbox', d.id, o ? { ...o, n: o.n + 1 } : { id: d.id, kind: d.kind, nb: d.nb || null, base: old, rev, n: 1 }); set(at(d.kind), d.id, value(d));
       }); Sync.soon();
     },
-    putAsset: async (b, id = uid('as')) => { const buf = await b.arrayBuffer(); await many(['assets', 'outbox'], async set => { set('assets', id, { type: b.type, buf }); if (me) set('outbox', 'asset:' + id, { id: 'asset:' + id, kind: 'assets', n: 1 }); }); Sync.soon(); return id; },
-    getAsset: async id => { const b = await self.asset(id); if (b || !me) return b; const got = await Sync.download(id), buf = await got.arrayBuffer(); await q('assets', 'readwrite', s => s.put({ type: got.type, buf }, id)); return got; },
+    putAsset: async (b, id = uid('as')) => { const buf = await b.arrayBuffer(); await many(['assets', 'outbox'], async set => { set('assets', id, { type: b.type, buf, ...(b.name && { name: b.name }) }); if (me) set('outbox', 'asset:' + id, { id: 'asset:' + id, kind: 'assets', n: 1 }); }); Sync.soon(); return id; },
+    getAsset: async id => { const b = await self.asset(id); if (b || !me) return b; const got = await Sync.download(id), buf = await got.arrayBuffer(); await q('assets', 'readwrite', s => s.put({ type: got.type, buf, ...(got.name && { name: got.name }) }, id)); return got; },
     // what js/sync.js needs
-    asset: async id => { const r = await q('assets', 'readonly', s => s.get(id)); return r && new Blob([r.buf], { type: r.type }); },
+    asset: async id => { const r = await q('assets', 'readonly', s => s.get(id)); return r && (r.name ? new File([r.buf], r.name, { type: r.type }) : new Blob([r.buf], { type: r.type })); },
     outbox: () => q('outbox', 'readonly', s => s.getAll()), count: () => q('outbox', 'readonly', s => s.count()), entry: id => q('outbox', 'readonly', s => s.get(id)),
     read: async o => plain(o.kind, await q(at(o.kind), 'readonly', s => s.get(o.id))),
     device: async () => { const d = await q('sync', 'readonly', s => s.get('~device')); if (d) return d; const n = uid('dv'); await q('sync', 'readwrite', s => s.put(n, '~device')); return n; },
@@ -143,7 +145,7 @@ export async function moveLocal() { // copy everything into the account's databa
 }
 // A change that came from another device. `before` is what this page held when the change was being stored.
 const hooks = {
-  before: async r => { await flush(); return r.kind === 'settings' ? S.settings : S[r.kind].get(r.id); }, status: () => emit('saving', saving.state), keys: () => emit('keys'),
+  before: async r => { await flush(); return r.kind === 'settings' ? S.settings : S[r.kind].get(r.id); }, status: () => emit('saving', saving.state), keys: () => emit('keys'), inDrive: () => emit('indrive'),
   apply({ kind, id, nb }, before, data) {
     if (kind === 'settings') { if (!data) return; const late = S.settings !== before; S.settings = { ...S.settings, ...(late ? Sync.merge(shared(before), shared(S.settings), data) : data) }; if (late) saveSettings({}); else emit('settings'); return; }
     if (kind === 'pages' && !loaded.has(nb)) return; const cur = S[kind].get(id), k = kind + ':' + id, open = kind === 'pages' ? d => d && unpackObj(d) : d => d, shut = kind === 'pages' ? p => p ? JSON.parse(packPage(p)) : null : d => d ?? null;
@@ -237,12 +239,31 @@ export const putAudio = async b => backend.url ? backend.putAsset(new Blob([JSON
 export const getAudio = async id => { const b = await backend.getAsset(id); return backend.url ? fromData(JSON.parse(await b.text()).audio) : b; };
 
 // ---------- images ----------
-const imgs = new Map();
-export function image(id) {
-  const e = imgs.get(id); if (e) return e.ok ? e.img : null;
-  loadImage(id).then(() => emit('image', id), err => console.error('image', id, err)); return null;
+const imgs = new Map(), bad = new Map(); // bad: when something could not be opened, so that scrolling does not ask for it again and again
+export function image(id, px = 1e4) { // px: how wide it is about to be drawn
+  if (isPdf(id)) return pdfPage(id, px <= 400);
+  const e = imgs.get(id); if (e) return e.ok ? e.img : null; if (Date.now() - bad.get(id) < 15000) return null;
+  loadImage(id).then(() => emit('image', id), err => { bad.set(id, Date.now()); console.error('image', id, err); }); return null;
 }
+// Drawn PDF pages take 16 MB each, so only the ones used last are kept. Small ones are for the page list and for a view from far away.
+const shown = new Map(), MANY = { false: 8, true: 60 };
+function pdfPage(id, small) {
+  const e = shown.get(id) || (small && shown.get(id + '~')); if (e?.cv) { e.used = performance.now(); return e.cv; } if (e || Date.now() - bad.get(id) < 15000) return null;
+  loadPdf(id, small).then(() => emit('image', id), err => { if (err === dropped) return; bad.set(id, Date.now()); console.error('pdf', id, err); emit('image', id); setTimeout(() => emit('image', id), 16000); }); return null;
+}
+function loadPdf(id, small, must) {
+  const k = small ? id + '~' : id, was = shown.get(k); if (was && (was.cv || was.must || !must)) { was.used = performance.now(); return was.p; }
+  const e = { small, must, used: performance.now(), cv: null }; shown.set(k, e);
+  e.p = drawPdf(id, small, getAsset, must).then(cv => { e.cv = cv; e.used = performance.now(); bad.delete(id); trim(small, MANY[small] * 2); setTimeout(trim, 2000, small, MANY[small], 1500); return cv; });
+  e.p.catch(() => { if (shown.get(k) === e) shown.delete(k); }); return e.p;
+}
+function trim(small, most, idle = 0) { // what the last painting used stays, even when that is many pages
+  const l = [...shown].filter(([, e]) => e.cv && e.small === small).sort((a, b) => a[1].used - b[1].used), newest = l.at(-1)?.[1].used;
+  for (const [k, e] of l.slice(0, Math.max(0, l.length - most))) if (newest - e.used > idle) { shown.delete(k); e.cv.width = 0; }
+}
+export const failed = id => Date.now() - bad.get(id) < 15000;
 export function loadImage(id) {
+  if (isPdf(id)) return loadPdf(id, false, true);
   let e = imgs.get(id); if (e) return e.p;
   e = { ok: false, img: new Image() }; imgs.set(id, e);
   const show = src => new Promise((ok, no) => { e.img.onload = ok; e.img.onerror = () => no(new Error('โหลดรูปไม่ได้')); e.img.src = src; });
