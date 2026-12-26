@@ -385,8 +385,11 @@ function drag(e, q, shift) {
     a.q = q; if (a.grab === 'move') xf = { dx: x - a.sx, dy: y - a.sy };
     else if (a.grab === 'scale') xf = { k: Math.max(.08, Math.hypot(x - b.x, y - b.y) / Math.hypot(b.w, b.h || 1)), ox: b.x, oy: b.y };
     else { let r = Math.atan2(y - cy, x - cx) + Math.PI / 2; const s = Math.PI / 12, n = Math.round(r / s) * s; if (Math.abs(r - n) < .05) r = n; xf = { a: r, ox: cx, oy: cy }; }
+  } else if (a.snapped) {
+    if (!a.bent && Math.hypot(x - a.wx, y - a.wy) * V.z < 6) return; // a hand that only lies still changes nothing
+    a.bent = true; a.item = shaped(a.item, K.bend(a.snapped, a.wx, a.wy, x, y));
   } else if (a.item?.t === 'stroke') {
-    const p = a.item.p, n = p.length; if (a.snapped) return;
+    const p = a.item.p, n = p.length; a.wx = x; a.wy = y;
     const f = K.steady(a.f, x, y, e.timeStamp, V.z), d = Math.hypot(f.x - p[n - 3], f.y - p[n - 2]), pen = press(e); a.pr ??= p[2]; a.pr += ((pen ?? .75 - Math.min(1, f.v / 1600) * .5) - a.pr) * (pen == null ? .1 : .2); // a mouse has no pressure: quick is thin
     if (d >= K.gap(V.z)) p.push(K.two(f.x), K.two(f.y), K.two(a.pr)); // ink that is down stays as it is: points are only added
     if (Math.hypot(q.x - a.hx, q.y - a.hy) > 5 || a.hx == null) { a.hx = q.x; a.hy = q.y; holdTimer(); }
@@ -399,7 +402,8 @@ function drag(e, q, shift) {
 }
 export const shapePts = (k, x, y, X, Y) => k === 'rect' ? [x, y, X, y, X, Y, x, Y] : k === 'triangle' ? [(x + X) / 2, y, X, Y, x, Y] : k === 'ellipse' ? [(x + X) / 2, (y + Y) / 2, X, (y + Y) / 2, (x + X) / 2, Y] : [x, y, X, Y];
 let hold = 0;
-function holdTimer() { clearTimeout(hold); hold = setTimeout(() => { const a = act; if (!a?.item || a.item.t !== 'stroke' || a.item.pen === 'marker' && a.item.p.length < 12) return; const r = K.recognize(a.item.p); if (!r) return; a.snapped = true; a.item = a.item.pen === 'marker' ? K.markShape(a.item, r) : { t: 'shape', k: r.k, c: a.item.c, w: a.item.w * K.widen(a.item.pen), fill: null, p: r.p }; liveNeed = true; navigator.vibrate?.(8); }, 550); }
+const shaped = (i, r) => i.pen === 'marker' ? K.markShape(i, r) : i.t === 'shape' ? { ...i, p: r.p } : { t: 'shape', k: r.k, c: i.c, w: i.w * K.widen(i.pen), fill: null, p: r.p };
+function holdTimer() { clearTimeout(hold); hold = setTimeout(() => { const a = act; if (!a?.item || a.item.t !== 'stroke' || a.item.pen === 'marker' && a.item.p.length < 12) return; const r = K.recognize(a.item.p); if (!r) return; a.snapped = r; a.item = shaped(a.item, r); liveNeed = true; navigator.vibrate?.(8); }, 550); }
 function erase(x, y) {
   const a = act, p = S.pages.get(a.pid), r = T.eraser.w / 2; let ch = false;
   for (const i of p.items) {

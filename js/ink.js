@@ -361,6 +361,13 @@ function quadOf(P, C) {
   const Q = sides.map((s, k) => { const r = sides.at(k - 1), d = r[2] * s[3] - r[3] * s[2]; if (Math.abs(d) < .2 * Math.hypot(r[2], r[3]) * Math.hypot(s[2], s[3])) return null; const u = ((s[0] - r[0]) * s[3] - (s[1] - r[1]) * s[2]) / d; return [r[0] + r[2] * u, r[1] + r[3] * u]; });
   return Q.includes(null) ? null : Q;
 }
+// After a line has become a shape the pen still holds it. A line keeps its start and its end goes with the pen; any other shape grows and turns about its middle. (ax, ay): where the pen was then.
+export function bend(r, ax, ay, x, y) {
+  if (r.k === 'line') { const [sx, sy] = r.p, g = Math.abs(Math.atan2(y - sy, x - sx)) * 180 / Math.PI; return { k: 'line', p: g < 3 || g > 177 ? [sx, sy, x, sy] : Math.abs(g - 90) < 3 ? [sx, sy, sx, y] : [sx, sy, x, y] }; }
+  const o = outline({ t: 'shape', ...r }), xs = o.map(q => q[0]), ys = o.map(q => q[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2, k = Math.max(.1, Math.hypot(x - cx, y - cy) / Math.max(1, Math.hypot(ax - cx, ay - cy))), R = Math.PI / 2;
+  let a = Math.atan2(y - cy, x - cx) - Math.atan2(ay - cy, ax - cx); const n = Math.round(a / R) * R; if (Math.abs(a - n) < .14) a = n; // stays straight until it is clearly turned
+  const c = Math.cos(a) * k, s = Math.sin(a) * k, p = []; for (let i = 0; i < r.p.length; i += 2) { const u = r.p[i] - cx, v = r.p[i + 1] - cy; p.push(cx + u * c - v * s, cy + u * s + v * c); } return { k: r.k, p };
+}
 const offLoop = (P, Q) => Math.sqrt(P.reduce((s, p) => s + Math.min(...Q.map((q, i) => segDist(...p, q, Q[(i + 1) % Q.length]))) ** 2, 0) / P.length); // how far the drawn line is from a shape, on average
 export function recognize(p) {
   const P = []; for (let i = 0; i < p.length; i += 3) P.push([p[i], p[i + 1]]);
