@@ -1,5 +1,5 @@
 // Geometry, drawing and hit testing for page items. Page units: A4 portrait is 1000 x 1414.
-import getStroke from '../vendor/freehand.js';
+import { getStrokeOutlinePoints } from '../vendor/freehand.js';
 import { image, failed } from './store.js';
 
 export const FONTS = { sans: 'Anuphan, "Noto Sans Thai", sans-serif', hand: 'Mali, "Noto Sans Thai", cursive', serif: '"Noto Serif Thai", Georgia, serif', mono: 'ui-monospace, Menlo, monospace' };
@@ -11,6 +11,7 @@ const PENS = { ball: { thinning: .12, k: 1 }, fountain: { thinning: .6, k: 1.25 
 const paths = new WeakMap(), boxes = new WeakMap(), lays = new WeakMap();
 // The points as they come from a pencil shake a little and now and then step back, and every step back would be drawn as a round knot in the line.
 // So a line is evened out before it is drawn: steps back go, places and pressure become an average of what is near, and the points get equal distances. What is stored stays as written.
+// Ink that is down must not move while the line goes on. So distances are counted from the start in fixed steps, and a point depends only on what lies close around it.
 export function even(p, w) {
   const q = []; for (let i = 0; i < p.length; i += 3) {
     const c = [p[i], p[i + 1], p[i + 2]], b = q.at(-1), a = q.at(-2); if (b && Math.hypot(c[0] - b[0], c[1] - b[1]) < .05) continue;
@@ -20,18 +21,24 @@ export function even(p, w) {
   }
   if (q.length < 4) return q;
   const at = [0]; for (let i = 1; i < q.length; i++) at.push(at[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]));
-  const all = at.at(-1), r = Math.min(w * .35, 2), rp = r * 4, step = Math.max(.5, Math.min(w * .3, 2)), n = Math.max(3, Math.ceil(all / step)), out = []; let k = 0;
+  const all = at.at(-1), r = Math.min(w * .3, 1.2), step = Math.max(.4, Math.min(w * .25, 1.5)), fade = 1 - Math.exp(-step / 3), out = []; let k = 0, z = q[0][2];
   // where the line is at a distance t from its start; j walks along, so that a long line stays quick
   const mix = (t, j) => { while (j < q.length - 2 && at[j + 1] < t) j++; while (j > 0 && at[j] > t) j--; const f = (t - at[j]) / (at[j + 1] - at[j]), a = q[j], b = q[j + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, j]; };
-  for (let i = 0; i <= n; i++) {
-    const t = all * i / n, m = Math.min(1, t / (r * 2), (all - t) / (r * 2)); let x = 0, y = 0, z = 0, sw = 0, sz = 0, j = k; // the ends stay where they are
-    for (let u = -4; u <= 4; u++) {
-      const g = Math.exp(-u * u / 5), a = mix(Math.max(0, Math.min(all, t + u * r * .5 * m)), j); if (!u) k = a[3]; j = a[3]; x += a[0] * g; y += a[1] * g; sw += g;
-      const b = mix(Math.max(0, Math.min(all, t + u * rp * .5)), j); z += b[2] * g; sz += g;
+  for (let i = 0, t = 0; ; i++) {
+    t = i * step; const end = all - t < step * .5; if (end) t = all;
+    const m = Math.min(1, t / (r * 3), (all - t) / (r * 3)); let x = 0, y = 0, sw = 0, j = k; // the ends stay where they are
+    for (let u = -6; u <= 6; u++) { // the second factor keeps small waves as high as they were written; a plain average would flatten them
+      const g = Math.exp(-u * u / 5) * (1.5 - u * u / 5), a = mix(Math.max(0, Math.min(all, t + u * r * .5 * m)), j); if (!u) { k = a[3]; z += (a[2] - z) * (i ? fade : 1); } j = a[3]; x += a[0] * g; y += a[1] * g; sw += g;
     }
-    out.push([x / sw, y / sw, z / sz]);
+    out.push([x / sw, y / sw, z]); if (end) return out;
   }
-  return out;
+}
+const FINE = 16; // the outline is made this much larger, because the library leaves out the last 3 units before the tip
+function outlineOf(pts, size, thinning) {
+  const l = []; let run = 0;
+  for (const [x, y, pressure] of pts) { const point = [x * FINE, y * FINE], b = l.at(-1), d = b ? Math.hypot(point[0] - b.point[0], point[1] - b.point[1]) : 0; if (b && !d) continue; run += d; l.push({ point, pressure, vector: b ? [(b.point[0] - point[0]) / d, (b.point[1] - point[1]) / d] : [1, 1], distance: d, runningLength: run }); }
+  if (l[1]) l[0].vector = l[1].vector;
+  return getStrokeOutlinePoints(l, { size: size * FINE, thinning, smoothing: .2, simulatePressure: false, last: true }).map(([x, y]) => [x / FINE, y / FINE]);
 }
 export function strokePath(s, live) {
   if (!live && paths.has(s)) return paths.get(s);
@@ -43,16 +50,17 @@ export function strokePath(s, live) {
     if (p.length >= 6) path.lineTo(p.at(-3), p.at(-2));
   } else {
     const k = PENS[s.pen] || PENS.ball;
-    const o = getStroke(pts, { size: s.w * k.k, thinning: k.thinning, smoothing: .3, streamline: .2, simulatePressure: false, last: !live });
+    const o = outlineOf(pts, s.w * k.k, k.thinning);
     if (o.length) { path.moveTo(...o[0]); for (let i = 0; i < o.length; i++) { const a = o[i], b = o[(i + 1) % o.length]; path.quadraticCurveTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); } path.closePath(); }
   }
   if (!live) paths.set(s, path);
   return path;
 }
-export function thin(p, d = .7) {
+export const two = v => Math.round(v * 100) / 100, NEAR = .7;
+export function thin(p, d = NEAR) {
   const o = p.slice(0, 3);
   for (let i = 3; i < p.length; i += 3) if (i >= p.length - 3 || Math.hypot(p[i] - o.at(-3), p[i + 1] - o.at(-2)) > d) o.push(p[i], p[i + 1], p[i + 2]);
-  return o.map((v, i) => i % 3 === 2 ? Math.round(v * 100) / 100 : Math.round(v * 10) / 10);
+  return o.map(two);
 }
 
 // ---------- text ----------

@@ -255,7 +255,7 @@ function begin(e, q) {
     if (hd || (s.x > b.x - 8 && s.y > b.y - 8 && s.x < b.x + b.w + 8 && s.y < b.y + b.h + 8)) { act = { ...act, pid: sel.pid, grab: hd?.k || 'move', b, sx: s.x, sy: s.y }; xf = {}; redraw(); placeBar(); return; }
   }
   if (x < 0 || y < 0 || x > p.w || y > p.h) { act = null; if (T.tool === 'lasso') select(null); panAt = { ...q, t: performance.now(), sx: q.x, sy: q.y, from: app.page }; return; }
-  if (['ball', 'fountain', 'brush', 'marker'].includes(T.tool)) { act.item = { t: 'stroke', pen: T.tool, c: o.c, w: o.w, p: [x, y, press(e) ?? .5] }; holdTimer(); }
+  if (['ball', 'fountain', 'brush', 'marker'].includes(T.tool)) { act.item = { t: 'stroke', pen: T.tool, c: o.c, w: o.w, p: [x, y, press(e) ?? .5].map(K.two) }; holdTimer(); }
   else if (T.tool === 'shape') act.item = { t: 'shape', k: o.k === 'triangle' || o.k === 'rect' ? 'poly' : o.k, c: o.c, w: o.w, fill: o.fill, dash: o.dash, p: [x, y, x, y] };
   else if (T.tool === 'tape') act.item = { t: 'tape', c: o.c, w: o.w, p: [x, y, x + 1, y] };
   else if (T.tool === 'eraser') { act.cut = new Set(); act.extra = new Map(); erase(x, y); }
@@ -284,9 +284,10 @@ function drag(e, q, shift) {
     else { let r = Math.atan2(y - cy, x - cx) + Math.PI / 2; const s = Math.PI / 12, n = Math.round(r / s) * s; if (Math.abs(r - n) < .05) r = n; xf = { a: r, ox: cx, oy: cy }; }
   } else if (a.item?.t === 'stroke') {
     const p = a.item.p, n = p.length; if (a.snapped) return;
-    const d = Math.hypot(x - p[n - 3], y - p[n - 2]); if (d < .35) return;
+    const d = Math.hypot(x - p[n - 3], y - p[n - 2]); if (d < .1) return;
     let pr = press(e); if (pr == null) { const v = Math.min(1, d * V.z / 26); pr = p[n - 1] * .75 + (.75 - v * .5) * .25; }
-    p.push(x, y, pr); if (Math.hypot(q.x - a.hx, q.y - a.hy) > 5 || a.hx == null) { a.hx = q.x; a.hy = q.y; holdTimer(); }
+    if (n > 3 && Math.hypot(p[n - 3] - p[n - 6], p[n - 2] - p[n - 5]) <= K.NEAR) p.length = n - 3; // the tip was too close to the point before it: it moves on. So lifting the pen leaves the line just as it was drawn
+    p.push(K.two(x), K.two(y), K.two(pr)); if (Math.hypot(q.x - a.hx, q.y - a.hy) > 5 || a.hx == null) { a.hx = q.x; a.hy = q.y; holdTimer(); }
   } else if (a.item?.t === 'shape') {
     const k = T.shape.k; let dx = x - a.sx, dy = y - a.sy;
     if (shift && k !== 'line' && k !== 'arrow') { const m = Math.max(Math.abs(dx), Math.abs(dy)); dx = Math.sign(dx) * m; dy = Math.sign(dy) * m; }
