@@ -1,0 +1,52 @@
+// Small DOM helpers shared by every screen.
+export const $ = s => document.querySelector(s);
+export function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'class') e.className = v; else if (k === 'style') e.style.cssText = v; else if (k in e && k !== 'list' && typeof v !== 'string') e[k] = v; else e.setAttribute(k, v === true ? '' : v);
+  }
+  e.append(...kids.flat(9).filter(k => k != null && k !== false)); return e;
+}
+const P = {
+  back: 'M15 5l-7 7 7 7', chev: 'M6 9l6 6 6-6', plus: 'M12 5v14M5 12h14', undo: 'M8 5L4 9l4 4M4 9h10a5 5 0 010 10h-3', redo: 'M16 5l4 4-4 4M20 9H10a5 5 0 000 10h3', more: 'M5 11.6v.8M12 11.6v.8M19 11.6v.8',
+  ball: 'M4 20l1.5-5L16 4.5l3.5 3.5L9 18.5 4 20zM14 6.5l3.5 3.5', fountain: 'M12 21L6.5 11 9 3h6l2.5 8L12 21zM12 21v-8M12 13a1.4 1.4 0 100-2.8 1.4 1.4 0 000 2.8z', brush: 'M20 4c-5 2-9 6-10.5 9.5l2 2C15 14 18.5 9 20 4zM9 14c-3 0-3 3-5 5.5 4 .5 7-.5 7.5-3.5', marker: 'M8 13l7.5-8.5 4 4L11 16l-4 .5L8 13zM4 20h9',
+  eraser: 'M9 19L4 14l9-9 6.5 6.5L12 19H9zM8.5 9.5l6.5 6.5M12 19h8', lasso: 'M12 5c4.5 0 8 2 8 5s-3.5 5-8 5-8-2-8-5 3.5-5 8-5zM8 14.5c-2 1-1.5 3.5.5 3.5s2 3-1 3.5', shape: 'M4 4h9v9H4zM15.5 20a4.5 4.5 0 100-9 4.5 4.5 0 000 9z',
+  text: 'M5 7V5h14v2M12 5v14M9 19h6', note: 'M5 4h14v10l-5 6H5zM14 20v-6h5', img: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9.5h.01', tape: 'M3 9h18v6H3zM7 9v6M12 9v6M17 9v6', laser: 'M12 12h.01M12 5v2M12 17v2M5 12h2M17 12h2M7 7l1.5 1.5M15.5 15.5L17 17M7 17l1.5-1.5M15.5 8.5L17 7',
+  hand: 'M8 12V6.5a1.5 1.5 0 013 0V11M11 11V4.5a1.5 1.5 0 013 0V11M14 11V6.5a1.5 1.5 0 013 0V14c0 4-2 6.5-5.5 6.5S7 18.5 4.5 14c-.8-1.600 1-2.600 2-1.5L8 14', pages: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', claude: 'M5 5h14v11h-7l-5 4v-4H5zM9 10.5h.01M12 10.5h.01M15 10.5h.01', share: 'M12 15V4M8 7.5L12 4l4 3.5M5 12v8h14v-8',
+  star: 'M12 4l2.5 5.200 5.700.8-4.100 4 1 5.700L12 17l-5.100 2.700 1-5.700-4.100-4 5.700-.8z', folder: 'M3 6h6l2 2.5h10V19H3z', trash: 'M5 7h14M9 7V4.5h6V7M7 7l1 13h8l1-13', all: 'M5 4h12v16H5zM5 8h12M19 6v14', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9a2 2 0 100-4 2 2 0 000 4zM8 19a2 2 0 100-4 2 2 0 000 4z', search: 'M11 17a6 6 0 100-12 6 6 0 000 12zM15.5 15.5L20 20', mark: 'M7 4h10v16l-5-4-5 4z', copy: 'M8 8h11v12H8zM5 16V4h11', cut: 'M6 20a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM18 20a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM8 16L17 4M16 16L7 4', front: 'M4 4h10v10H4zM17 10h3v10H10v-3', send: 'M5 12h13M13 6l6 6-6 6', stop: 'M7 7h10v10H7z', x: 'M6 6l12 12M18 6L6 18', paste: 'M7 5h10v16H7zM10 3h4v4h-4z', ask: 'M12 4.5c4.7 0 8.5 2.7 8.5 6.5s-3.8 6.5-8.5 6.5c-.9 0-1.8-.1-2.6-.3L5 20l.8-4.3C4.4 14.5 3.5 12.9 3.5 11c0-3.8 3.8-6.5 8.5-6.5zM12 8v6M9 11h6', addpage: 'M6 3.5h8l4 4V20H6zM12 10v6M9 13h6', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', kbd: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M17.5 10h.01M8 14.5h8', done: 'M5 12.5l4.5 4.5L19 7.5', mic: 'M12 4a2.5 2.5 0 00-2.5 2.5v5a2.5 2.5 0 005 0v-5A2.5 2.5 0 0012 4zM6 11.5a6 6 0 0012 0M12 17.5V21', play: 'M8 5.5l10.5 6.5L8 18.5z', pause: 'M8.5 6v12M15.5 6v12', elems: 'M4 13h7v7H4zM17 3.5l3.5 6h-7zM17 20a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM7.500 4v6M4.500 7h6', cards: 'M4 8h12v12H4zM8 8V4h12v12h-4', swap: 'M4 5h16v14H4zM14 5v14M10.500 9.500L8 12l2.500 2.500', next: 'M9 5l7 7-7 7', fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', down: 'M12 4v11M8 11.5l4 3.5 4-3.5M5 20h14',
+};
+export const icon = (n, s = 24) => { const v = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); v.setAttribute('viewBox', '0 0 24 24'); v.setAttribute('width', s); v.setAttribute('height', s); v.setAttribute('aria-hidden', 'true'); const p = document.createElementNS(v.namespaceURI, 'path'); p.setAttribute('d', P[n] || P.more); v.append(p); return v; };
+export const btn = (ic, label, onclick, props) => h('button', { type: 'button', class: 'ib', 'aria-label': label, title: label, onclick, ...props }, icon(ic));
+
+export const touchy = () => matchMedia('(pointer:coarse)').matches;
+let tt; export function toast(m) { let t = $('#toast'); if (!t) document.body.append(t = h('div', { id: 'toast', role: 'status' })); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2600); }
+let pop = null;
+export function closePop() { pop?.remove(); pop = null; }
+export function popover(at, ...kids) {
+  const again = pop?.at === at; closePop(); if (again) return;
+  pop = h('div', { class: 'pop', role: 'dialog' }, kids); pop.at = at; document.body.append(pop);
+  const r = at.getBoundingClientRect(), b = pop.getBoundingClientRect(), side = document.documentElement.dataset.bar !== 'top' && at.closest('#rail');
+  let x = side ? (S_right() ? r.left - b.width - 10 : r.right + 10) : at.closest('#rail') ? r.left + r.width / 2 - b.width / 2 : r.right - b.width, y = side ? r.top - 10 : r.bottom + 8;
+  pop.style.left = Math.max(8, Math.min(innerWidth - b.width - 8, x)) + 'px'; pop.style.top = Math.max(8, Math.min(innerHeight - b.height - 8, y)) + 'px'; return pop;
+}
+const S_right = () => document.documentElement.dataset.bar === 'right';
+document.addEventListener('pointerdown', e => { if (pop && !pop.contains(e.target) && !pop.at.contains(e.target) && !e.target.closest('#keys')) closePop(); }, true);
+export const menu = (at, list) => popover(at, h('div', { class: 'menu' }, list.filter(Boolean).map(([ic, t, f, bad]) => h('button', { type: 'button', class: bad ? 'bad' : '', onclick: () => { closePop(); f(); } }, icon(ic, 20), t))));
+export function dialog(title, body, actions) {
+  return new Promise(ok => {
+    const d = h('dialog', { 'aria-label': title }, h('form', { method: 'dialog', onsubmit: e => { e.preventDefault(); done(actions.at(-1)[1]); } }, h('h2', null, title), body, h('div', { class: 'acts' }, actions.map(([t, v, c], i) => h('button', { type: i === actions.length - 1 ? 'submit' : 'button', class: c || (i === actions.length - 1 ? 'pri' : 'sec'), onclick: i === actions.length - 1 ? null : () => done(v) }, t)))));
+    const done = v => { d.close(); d.remove(); ok(v); };
+    d.addEventListener('cancel', e => { e.preventDefault(); done(null); }); d.addEventListener('pointerdown', e => { if (e.target === d) done(null); });
+    document.body.append(d); d.showModal(); if (touchy()) document.activeElement?.blur();
+  });
+}
+export async function askText(title, value = '', label = 'ชื่อ') { const i = h('input', { id: 'ask-text', value, maxlength: '120', autocomplete: 'off' }); if (!touchy()) setTimeout(() => i.select(), 50); return await dialog(title, h('label', null, label, i), [['ยกเลิก', null], ['ตกลง', true]]) ? i.value.trim() : null; }
+export const confirmBox = (title, text, yes = 'ลบถาวร') => dialog(title, h('p', null, text), [['ยกเลิก', false], [yes, true, 'danger']]);
+export const pick = (accept, multiple) => new Promise(ok => { const i = h('input', { type: 'file', accept, multiple, style: 'display:none' }); document.body.append(i); i.onchange = () => { ok([...i.files]); i.remove(); }; i.oncancel = () => { ok([]); i.remove(); }; i.click(); });
+export async function saveFile(blob, filename) {
+  if (window.claude?.use) { const d = await window.claude.use('downloads'); if (!d) throw new Error('มุมมองนี้ดาวน์โหลดไฟล์ไม่ได้'); return d.save({ filename, data: blob }); }
+  const f = new File([blob], filename, { type: blob.type });
+  if (navigator.maxTouchPoints > 1 && navigator.canShare?.({ files: [f] })) { try { return await navigator.share({ files: [f] }); } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = h('a', { href: URL.createObjectURL(blob), download: filename }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}

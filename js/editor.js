@@ -1,0 +1,337 @@
+// The writing surface: scrolling pages, pencil and touch input, selection.
+import { S, app, put, tx, uid, undo, redo, on, emit, putAsset, loadImage } from './store.js';
+import * as K from './ink.js';
+import { h, $, btn, toast, menu, popover } from './ui.js';
+import { keysButton } from './keys.js';
+
+export const COLORS = ['#16181f', '#2447f9', '#e0312f', '#0c8a5b', '#f08a00', '#8a3ffc', '#7a7f8c', '#ffffff'];
+export const MARKS = ['#ffe44d', '#9cf09a', '#8fd8ff', '#ffb0d0', '#ffc27a', '#d5bcff'];
+export const NOTES = ['#ffe066', '#b9f0c8', '#bfe3ff', '#ffc9dc', '#ffffff'];
+export const TOOLS = { hand: 'เลื่อน', ball: 'ปากกาลูกลื่น', fountain: 'ปากกาหมึกซึม', brush: 'พู่กัน', marker: 'ไฮไลต์', eraser: 'ยางลบ', lasso: 'เลือก', shape: 'รูปทรง', text: 'ข้อความ', note: 'โน้ตแปะ', tape: 'เทปปิดคำตอบ', ask: 'วงถาม AI', laser: 'เลเซอร์' };
+export const T = {
+  tool: 'fountain', last: 'fountain',
+  ball: { c: '#16181f', w: 3 }, fountain: { c: '#2447f9', w: 4 }, brush: { c: '#16181f', w: 6 }, marker: { c: '#ffe44d', w: 26 },
+  eraser: { w: 26, mode: 'stroke' }, lasso: {}, shape: { c: '#16181f', w: 3, k: 'rect', fill: null, dash: false },
+  text: { c: '#16181f', w: 26, font: 'sans', b: false, align: 'left' }, note: { bg: '#ffe066' }, tape: { c: '#f2a900', w: 40 }, laser: { c: '#ff2b2b' }, ask: { auto: false }, hand: {},
+};
+export const WIDTHS = { ball: [2, 3, 5], fountain: [2.5, 4, 7], brush: [4, 6, 12], marker: [16, 26, 42], eraser: [14, 26, 60], shape: [2, 3, 6], text: [20, 26, 40], tape: [28, 40, 64] };
+try { const t = JSON.parse(localStorage.cn_tools || '{}'); for (const k in t) if (T[k] && typeof T[k] === 'object') Object.assign(T[k], t[k]); } catch { }
+export function setTool(name, opts) {
+  commitText(); if (!TOOLS[name]) throw new Error('ไม่รู้จักเครื่องมือ ' + name);
+  if (['ball', 'fountain', 'brush', 'marker'].includes(name)) T.last = name;
+  T.tool = name; if (opts) T[name] = { ...T[name], ...opts }; if (name !== 'lasso') select(null);
+  try { localStorage.cn_tools = JSON.stringify(T); } catch { } emit('tool');
+}
+
+const GAP = 26, V = { x: 0, y: 0, z: 1 };
+let base, live, bc, lc, box, W = 0, H = 0, D = 1, moving = false, tops = [], xs = [], anim = null, maxW = 1000, need = true, liveNeed = false, settle = 0, penSeen = false, penAt = 0;
+export let sel = null; // {pid, ids:Set}
+let typeNow = null, clip = null, act = null, xf = null, textEd = null, laser = [], hover = null;
+export const nbOf = () => S.notebooks.get(app.nb);
+export const pageAt = i => S.pages.get(nbOf()?.pages[i]);
+export const curPage = () => pageAt(app.page);
+export const view = V;
+
+export function mount(el) {
+  box = el; base = h('canvas'); live = h('canvas', { class: 'live' }); el.append(base, live);
+  bc = base.getContext('2d', { alpha: false }); lc = live.getContext('2d', { desynchronized: true });
+  new ResizeObserver(() => { const r = el.getBoundingClientRect(); if (!r.width) return; const first = !W, was = W; W = r.width; H = r.height; D = Math.min(devicePixelRatio || 1, 2.5); for (const c of [base, live]) { c.width = Math.round(W * D); c.height = Math.round(H * D); } const wide = (side() ? curPage()?.w || maxW : maxW) * V.z; if (first || V.fit || (wide <= was && wide > W)) fit(); clampV(); moved(); paint(); paintLive(); }).observe(el);
+  on('settings', () => { if (flat !== S.settings.scroll && app.view === 'editor' && W) openView(app.page); });
+  live.addEventListener('pointerdown', down); live.addEventListener('pointermove', move); live.addEventListener('pointerup', up); live.addEventListener('pointercancel', cancel);
+  live.addEventListener('pointerleave', () => { hover = null; liveNeed = true; });
+  live.addEventListener('touchend', e => { e.preventDefault(); const f = typeNow; typeNow = null; f?.(); }, { passive: false });
+  for (const ev of ['touchstart', 'touchmove', 'gesturestart', 'gesturechange', 'contextmenu']) live.addEventListener(ev, e => e.preventDefault(), { passive: false });
+  live.addEventListener('wheel', e => { e.preventDefault(); if (e.ctrlKey || e.metaKey) zoomAt(V.z * Math.exp(-e.deltaY * .01), e.offsetX, e.offsetY); else pan(-e.deltaX, -e.deltaY); }, { passive: false });
+  on('change', ({ kind, id }) => { if (app.view !== 'editor') return; if (kind !== 'folders') { if (sel) { const p = S.pages.get(sel.pid); if (!p || ![...sel.ids].some(i => p.items.some(x => x.id === i))) select(null); else placeBar(); } relayoutPages(); redraw(); } });
+  on('image', () => { bmp.clear(); redraw(); });
+  document.fonts?.addEventListener?.('loadingdone', () => { S.pages.forEach(p => K.relayout(p.items)); bmp.clear(); redraw(); });
+  requestAnimationFrame(loop);
+}
+// Pages sit in one column, or side by side when the person turns pages sideways.
+let flat = 'vertical'; const side = () => flat === 'horizontal';
+function relayoutPages() {
+  flat = S.settings.scroll; tops = []; xs = []; let at = 0; maxW = 0; const n = nbOf(); if (!n) return; const ps = n.pages.map(id => S.pages.get(id) || { w: 1000, h: 1414 });
+  for (const p of ps) maxW = Math.max(maxW, p.w);
+  for (const p of ps) { xs.push(side() ? at : (maxW - p.w) / 2); tops.push(side() ? 0 : at); at += side() ? p.w + 60 : p.h + GAP; }
+  tops.end = at; app.page = Math.max(0, Math.min(app.page, n.pages.length - 1));
+}
+export function openView(i = 0) { select(null); app.page = i; relayoutPages(); fit(); goTo(i); }
+export function fit() { if (!W || !maxW) return; const pad = Math.max(12, Math.min(90, (W - 700) * .25)); V.z = (W - pad * 2) / maxW; if (V.z > 1.25) V.z = 1.25; V.x = side() ? midX(app.page) : (maxW - W / V.z) / 2; V.fit = true; clampV(); redraw(); emit('view'); }
+const midX = i => xs[i] + (pageAt(i)?.w || 1000) / 2 - W / V.z / 2;
+export function goTo(i) { const n = nbOf(); if (!n) return; anim = vel = null; app.page = Math.max(0, Math.min(i, n.pages.length - 1)); if (side()) V.x = midX(app.page) > xs[app.page] ? xs[app.page] - 30 / V.z : midX(app.page); V.y = tops[app.page] - 14 / V.z; clampV(); redraw(); emit('view'); }
+function clampV() {
+  const vw = W / V.z, vh = H / V.z, m = 80 / V.z;
+  if (side()) {
+    const p = curPage(), l = xs.length - 1, over = 140 / V.z, e = 14 / V.z; if (!p) return;
+    V.x = Math.max(Math.min(xs[0], midX(0)) - over, Math.min(Math.max(xs[l] + (pageAt(l)?.w || 1000) - vw, midX(l)) + over, V.x));
+    V.y = vh > p.h + e * 2 && !textEd ? (p.h - vh) / 2 : Math.max(-e, Math.min(Math.max(-e, p.h - vh + m + (textEd ? vh * .6 : 0)), V.y)); return;
+  }
+  V.x = vw > maxW + 48 / V.z ? (maxW - vw) / 2 : Math.max(-24 / V.z, Math.min(maxW - vw + 24 / V.z, V.x));
+  V.y = Math.max(-m, Math.min(Math.max(-m, (tops.end || 0) - vh + m + (textEd ? vh * .6 : 0)), V.y));
+}
+function pan(dx, dy) { V.x -= dx / V.z; V.y -= dy / V.z; clampV(); moved(); }
+export function zoomAt(z, sx = W / 2, sy = H / 2) { z = Math.max(.2, Math.min(6, z)); const x = V.x + sx / V.z, y = V.y + sy / V.z; V.z = z; V.x = x - sx / z; V.y = y - sy / z; V.fit = false; clampV(); moved(); }
+function moved() {
+  moving = true; need = liveNeed = true; clearTimeout(settle); settle = setTimeout(() => { moving = false; need = true; if (side() && !pts.size && !anim) snap(app.page); }, 140);
+  if (!side()) { const mid = V.y + H / V.z * .4; let i = 0; while (i < tops.length - 1 && tops[i + 1] <= mid) i++; app.page = i; }
+  else if (!anim && !panAt && !pinch) app.page = column(V.x + W / V.z / 2); emit('view'); placeBar(); placeText();
+}
+const column = x => { let i = 0; while (i < xs.length - 1 && xs[i + 1] - 30 <= x) i++; return i; };
+// After a sideways drag: turn the page, or settle back on the one in view.
+function snap(from, dx = 0, vx = 0) {
+  const p = pageAt(from); if (!p) return; const z = V.z, vw = W / z, m = 30 / z; let i = from;
+  if (p.w * z <= W) { if (dx < -W * .16 || vx < -6) i++; else if (dx > W * .16 || vx > 6) i--; }
+  else if (V.x + vw > xs[i] + p.w + W * .12 / z) i++; else if (V.x < xs[i] - W * .12 / z) i--;
+  i = Math.max(0, Math.min(xs.length - 1, i)); const q = pageAt(i); if (!q) return;
+  const lo = xs[i] - m, hi = xs[i] + q.w - vw + m, x = q.w * z <= W ? midX(i) : i > from ? lo : i < from ? hi : Math.max(lo, Math.min(hi, V.x));
+  app.page = i; emit('view'); if (Math.abs(x - V.x) * z < .5 && i === from) return;
+  anim = { x, y: i === from ? null : q.h * z > H ? -14 / z : (q.h - H / z) / 2 }; if (matchMedia('(prefers-reduced-motion:reduce)').matches) land();
+}
+function land() { if (!anim) return; V.x = anim.x; if (anim.y != null) V.y = anim.y; anim = null; clampV(); moved(); }
+export const redraw = () => { need = liveNeed = true; };
+
+// ---------- painting ----------
+const bmp = new Map(); // page id -> {p, cv}: soft copies used while the view moves
+function soft(p) {
+  let b = bmp.get(p.id); if (b?.p === p) { bmp.delete(p.id); bmp.set(p.id, b); return b.cv; }
+  b = { p, cv: K.pageCanvas(p, Math.min(1.5, 1900 / Math.max(p.w, p.h))) }; bmp.set(p.id, b);
+  if (bmp.size > 7) { const [k, o] = bmp.entries().next().value; o.cv.width = 0; bmp.delete(k); } return b.cv;
+}
+export const thumb = (p, w) => K.pageCanvas(p, w / p.w);
+const toPage = (c, p, i) => c.setTransform(V.z * D, 0, 0, V.z * D, (xs[i] - V.x) * V.z * D, (tops[i] - V.y) * V.z * D);
+const visible = () => { const n = nbOf(), o = []; n?.pages.forEach((id, i) => { const p = S.pages.get(id); if (p && tops[i] < V.y + H / V.z && tops[i] + p.h > V.y && xs[i] < V.x + W / V.z && xs[i] + p.w > V.x) o.push([p, i]); }); return o; };
+let desk = '#e5e6ea';
+export const setDesk = c => { desk = c; redraw(); };
+function paint() {
+  bc.setTransform(1, 0, 0, 1, 0, 0); bc.fillStyle = desk; bc.fillRect(0, 0, base.width, base.height);
+  for (const [p, i] of visible()) {
+    toPage(bc, p, i); bc.fillStyle = 'rgba(20,22,30,.16)'; bc.fillRect(2, 3, p.w, p.h);
+    bc.save(); bc.beginPath(); bc.rect(0, 0, p.w, p.h); bc.clip();
+    const skip = xf && sel?.pid === p.id ? sel.ids : act?.cut && act.pid === p.id ? act.cut : textEd?.id && textEd.pid === p.id ? new Set([textEd.id]) : app.replay ? new Set(p.items.filter(i => i.at > app.replay.t && i.at < app.replay.end).map(i => i.id)) : null;
+    if (moving && !skip) bc.drawImage(soft(p), 0, 0, p.w, p.h);
+    else { const x = V.x - xs[i], y = V.y - tops[i]; K.drawPage(bc, p, skip, { x, y, X: x + W / V.z, Y: y + H / V.z }); }
+    if (act?.pid === p.id && act.extra) for (const it of act.extra.values()) for (const s of it) K.drawItem(bc, s, K.isDark(p));
+    bc.restore();
+    if (p.mark) { bc.fillStyle = '#e0312f'; bc.beginPath(); bc.moveTo(p.w - 70, 0); bc.lineTo(p.w - 70, 58); bc.lineTo(p.w - 54, 44); bc.lineTo(p.w - 38, 58); bc.lineTo(p.w - 38, 0); bc.fill(); }
+  }
+}
+function paintLive() {
+  lc.setTransform(1, 0, 0, 1, 0, 0); lc.clearRect(0, 0, live.width, live.height);
+  const at = pid => { const i = nbOf()?.pages.indexOf(pid), p = S.pages.get(pid); if (!p || i < 0) return null; toPage(lc, p, i); return p; };
+  if (act?.item) { const p = at(act.pid); if (p) { lc.save(); lc.beginPath(); lc.rect(0, 0, p.w, p.h); lc.clip(); const it = act.item; if (it.t === 'stroke') { lc.fillStyle = lc.strokeStyle = it.c; if (it.pen === 'marker') { lc.globalAlpha = .5; lc.lineWidth = it.w; lc.lineJoin = 'round'; lc.stroke(K.strokePath(it, true)); } else lc.fill(K.strokePath(it, true)); } else K.drawItem(lc, it, false); lc.restore(); } }
+  if (act?.lasso) { at(act.pid); const q = T.tool === 'ask'; lc.strokeStyle = q ? '#e0312f' : '#2447f9'; lc.lineWidth = (q ? 3.5 : 2) / V.z; lc.lineCap = lc.lineJoin = 'round'; if (!q) lc.setLineDash([7 / V.z, 5 / V.z]); lc.beginPath(); act.lasso.forEach((q, i) => i ? lc.lineTo(...q) : lc.moveTo(...q)); lc.stroke(); lc.fillStyle = 'rgba(36,71,249,.07)'; lc.fill(); lc.setLineDash([]); }
+  if (sel) {
+    const p = at(sel.pid); if (p) {
+      const items = p.items.filter(i => sel.ids.has(i.id)), show = xf ? items.map(i => K.transform(i, xf)) : items;
+      if (xf) for (const i of show) K.drawItem(lc, i, K.isDark(p));
+      const b = K.union(show), m = 8 / V.z, r = 7 / V.z; lc.strokeStyle = '#2447f9'; lc.lineWidth = 1.6 / V.z; lc.setLineDash([6 / V.z, 4 / V.z]); lc.strokeRect(b.x - m, b.y - m, b.w + m * 2, b.h + m * 2); lc.setLineDash([]);
+      lc.fillStyle = '#fff'; for (const q of handles(b)) { lc.beginPath(); lc.arc(q.x, q.y, r, 0, 7); lc.fill(); lc.stroke(); }
+    }
+  }
+  if (hover && T.tool === 'eraser') { lc.setTransform(D, 0, 0, D, 0, 0); lc.strokeStyle = '#7a7f8c'; lc.lineWidth = 1.5; lc.beginPath(); lc.arc(hover.x, hover.y, T.eraser.w / 2 * V.z, 0, 7); lc.stroke(); }
+  if (laser.length) {
+    const now = performance.now(); laser = laser.filter(q => now - q.t < 1100); lc.lineCap = 'round'; lc.strokeStyle = T.laser.c;
+    for (let i = 1; i < laser.length; i++) { const a = laser[i - 1], b = laser[i]; if (b.start || !at(b.pid)) continue; const f = 1 - (now - b.t) / 1100; lc.globalAlpha = f; lc.lineWidth = 7 * f / V.z + 1; lc.beginPath(); lc.moveTo(a.x, a.y); lc.lineTo(b.x, b.y); lc.stroke(); }
+    lc.globalAlpha = 1; liveNeed = laser.length > 0;
+  }
+}
+function loop() {
+  if (app.view === 'editor' && W) {
+    if (anim) { const k = .24, dx = anim.x - V.x, dy = anim.y == null ? 0 : anim.y - V.y; if (Math.hypot(dx, dy) * V.z < 1) land(); else { V.x += dx * k; V.y += dy * k; moved(); } }
+    if (vel) { pan(vel.x, vel.y); vel.x *= .94; vel.y *= .94; if (Math.hypot(vel.x, vel.y) < .4) vel = null; }
+    if (need) { need = false; paint(); }
+    if (liveNeed) { liveNeed = false; paintLive(); }
+  }
+  requestAnimationFrame(loop);
+}
+
+// ---------- selection ----------
+const handles = b => { const m = 8 / V.z; return [{ k: 'scale', x: b.x + b.w + m, y: b.y + b.h + m }, { k: 'rot', x: b.x + b.w / 2, y: b.y - m - 24 / V.z }]; };
+export function select(ids, pid) {
+  sel = ids && ids.length ? { pid, ids: new Set(ids) } : null; liveNeed = true; placeBar(); emit('select');
+}
+export const selected = () => sel ? S.pages.get(sel.pid)?.items.filter(i => sel.ids.has(i.id)) || [] : [];
+export const setItems = (pid, items) => put('pages', pid, { ...S.pages.get(pid), items });
+export function copySel(cut) { const s = selected(); if (!s.length) return; clip = s; if (cut) removeSel(); else toast('คัดลอกแล้ว'); emit('select'); }
+export function removeSel() { const s = sel; if (!s) return; tx('ลบ', () => setItems(s.pid, S.pages.get(s.pid).items.filter(i => !s.ids.has(i.id)))); }
+export function paste(items = clip, d = 30) {
+  const p = curPage(); if (!items?.length || !p) return; const b = K.union(items), i = app.page;
+  const cx = V.x + W / V.z / 2 - xs[i], cy = V.y + H / V.z / 2 - tops[i], same = d && items !== clip;
+  const dx = same ? d : Math.max(0, Math.min(p.w - b.w, cx - b.w / 2)) - b.x, dy = same ? d : Math.max(0, Math.min(p.h - b.h, cy - b.h / 2)) - b.y;
+  const add = items.map(x => ({ ...K.transform(x, { dx, dy }), id: uid('i') })); tx('วาง', () => setItems(p.id, [...p.items, ...add])); setTool('lasso'); select(add.map(x => x.id), p.id);
+}
+export const middle = p => { const i = nbOf()?.pages.indexOf(p.id); return i === app.page ? { x: Math.max(80, Math.min(p.w - 80, V.x + W / V.z / 2 - xs[i])), y: Math.max(80, Math.min(p.h - 80, V.y + H / V.z / 2 - tops[i])) } : { x: p.w / 2, y: p.h / 3 }; };
+export const hasClip = () => !!clip;
+const mapSel = (label, f) => { const s = sel; if (s) tx(label, () => setItems(s.pid, S.pages.get(s.pid).items.map(i => s.ids.has(i.id) ? f(i) : i))); };
+let bar;
+function placeBar() {
+  if (!bar) box.append(bar = h('div', { id: 'selbar', hidden: true }));
+  if (!sel || xf || act) { bar.hidden = true; return; }
+  if (bar.for !== sel) {
+    bar.for = sel; const one = selected().length === 1 && ['text', 'note'].includes(selected()[0].t);
+    bar.replaceChildren(one ? btn('text', 'แก้ข้อความ', () => editText(selected()[0], sel.pid)) : '',
+      btn('claude', 'ถาม AI เรื่องที่เลือก', () => emit('ask')), btn('ball', 'เปลี่ยนสี', e => popover(e.currentTarget, h('div', { class: 'sw' }, [...COLORS, ...MARKS].map(c => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': c, onclick: () => mapSel('เปลี่ยนสี', i => i.t === 'img' ? i : { ...i, c }) }))))),
+      btn('copy', 'ทำซ้ำ', () => paste(selected(), 24)), btn('cut', 'ตัด', () => copySel(true)), btn('trash', 'ลบ', removeSel),
+      btn('more', 'เพิ่มเติม', e => menu(e.currentTarget, [['copy', 'คัดลอก', () => copySel()], selected().some(i => i.at) && ['mic', 'ฟังเสียงตอนที่เขียน', () => emit('hear', Math.min(...selected().filter(i => i.at).map(i => i.at)))], ['star', 'เก็บเป็นชิ้นส่วน', () => emit('keep')], ['front', 'ไว้หน้าสุด', () => { const s = sel, p = S.pages.get(s.pid); tx('จัดลำดับ', () => setItems(s.pid, [...p.items.filter(i => !s.ids.has(i.id)), ...p.items.filter(i => s.ids.has(i.id))])); }], ['pages', 'ไว้หลังสุด', () => { const s = sel, p = S.pages.get(s.pid); tx('จัดลำดับ', () => setItems(s.pid, [...p.items.filter(i => s.ids.has(i.id)), ...p.items.filter(i => !s.ids.has(i.id))])); }]])));
+  }
+  const p = S.pages.get(sel.pid), i = nbOf()?.pages.indexOf(sel.pid); if (!p || i < 0) { bar.hidden = true; return; }
+  const b = K.union(selected()); bar.hidden = false; const bw = bar.offsetWidth, bh = bar.offsetHeight;
+  const x = (xs[i] + b.x + b.w / 2 - V.x) * V.z - bw / 2; let y = (tops[i] + b.y - V.y) * V.z - bh - 50; if (y < 8) y = Math.min(H - bh - 8, (tops[i] + b.y + b.h - V.y) * V.z + 26);
+  bar.style.transform = `translate(${Math.max(8, Math.min(W - bw - 8, x))}px,${Math.max(8, y)}px)`;
+}
+
+// The circled part of a page as a picture; what lies outside the loop is faded.
+export async function cropLoop(p, loop) {
+  await Promise.all([p.bg, ...p.items.map(i => i.src)].filter(Boolean).map(i => loadImage(i).catch(() => 0)));
+  const xs = loop.map(q => q[0]), ys = loop.map(q => q[1]), x = Math.max(0, Math.min(...xs) - 14), y = Math.max(0, Math.min(...ys) - 14), X = Math.min(p.w, Math.max(...xs) + 14), Y = Math.min(p.h, Math.max(...ys) + 14), k = Math.min(3, 1300 / Math.max(X - x, Y - y));
+  const cv = h('canvas'); cv.width = Math.max(8, (X - x) * k); cv.height = Math.max(8, (Y - y) * k); const c = cv.getContext('2d'); c.scale(k, k); c.translate(-x, -y); K.drawPage(c, p);
+  c.beginPath(); c.rect(x - 1, y - 1, X - x + 2, Y - y + 2); loop.forEach((q, i) => i ? c.lineTo(...q) : c.moveTo(...q)); c.closePath(); c.fillStyle = K.isDark(p) ? 'rgba(34,36,43,.8)' : 'rgba(255,255,255,.8)'; c.fill('evenodd');
+  return { blob: await new Promise(r => cv.toBlob(r, 'image/jpeg', .9)), box: { x, y, w: X - x, h: Y - y }, ids: p.items.filter(i => K.inLasso(i.t === 'text' ? { ...i, w: Math.min(i.w, Math.max(...i.text.split('\n').map(l => l.length)) * i.size * .5) } : i, loop)).map(i => i.id) };
+}
+
+// ---------- text editing ----------
+export function editText(it, pid) {
+  commitText(); const isNew = !it.id; textEd = { it, pid, id: it.id, isNew }; if (it.id) select(null);
+  const ta = textEd.ta = h('textarea', { id: 'textbox', spellcheck: 'false', 'aria-label': 'ข้อความบนหน้า' }); ta.value = it.text;
+  const pad = it.t === 'note' ? 18 : 0;
+  ta.style.cssText = `width:${it.w}px;padding:${pad}px;font:${it.b ? 700 : 400} ${it.size}px/1.5 ${K.FONTS[it.font] || K.FONTS.sans};color:${it.c};text-align:${it.align || 'left'};background:${it.t === 'note' ? it.bg : 'transparent'}`;
+  box.append(ta); ta.oninput = grow; ta.onblur = () => setTimeout(() => textEd?.ta === ta && document.activeElement !== ta && commitText(), 120);
+  ta.onkeydown = e => { if (e.key === 'Escape') commitText(); e.stopPropagation(); };
+  textEd.bar = textBar(); grow(); placeText(); ta.focus({ preventScroll: true }); redraw();
+  if (matchMedia('(pointer:coarse)').matches) { const i = nbOf().pages.indexOf(pid), y = (tops[i] + it.y - V.y) * V.z; if (y > H * .35) pan(0, H * .25 - y); } // keep the line above the keyboard
+}
+function textBar() {
+  const b = h('div', { id: 'textbar', role: 'toolbar', 'aria-label': 'จัดข้อความ' }), set = o => { const t = textEd; t.it = { ...t.it, ...o }; t.styled = true; Object.assign(t.ta.style, { font: `${t.it.b ? 700 : 400} ${t.it.size}px/1.5 ${K.FONTS[t.it.font] || K.FONTS.sans}`, color: t.it.c }); grow(); };
+  b.append(keysButton(() => textEd.ta), h('button', { type: 'button', class: 'ib', 'aria-label': 'ตัวเล็กลง', onclick: () => set({ size: Math.max(10, textEd.it.size - 4) }) }, 'ก−'), h('button', { type: 'button', class: 'ib', 'aria-label': 'ตัวใหญ่ขึ้น', onclick: () => set({ size: Math.min(160, textEd.it.size + 4) }) }, 'ก+'), h('button', { type: 'button', class: 'ib', 'aria-label': 'ตัวหนา', onclick: () => set({ b: !textEd.it.b }) }, h('b', null, 'ห')),
+    ...COLORS.slice(0, 4).map(c => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': 'สี ' + c, onclick: () => set({ c }) })), btn('done', 'เสร็จ', () => commitText()));
+  b.addEventListener('pointerdown', e => e.preventDefault()); b.addEventListener('mousedown', e => e.preventDefault()); box.append(b); return b;
+}
+function grow() { const { ta, it } = textEd; ta.style.height = '0'; ta.style.height = Math.max(ta.scrollHeight, it.t === 'note' ? it.h || 160 : 0) + 'px'; }
+function placeText() { if (!textEd) return; const { it, pid, ta } = textEd, p = S.pages.get(pid), i = nbOf()?.pages.indexOf(pid); if (!p || i < 0) return; ta.style.transform = `translate(${(xs[i] + it.x - V.x) * V.z}px,${(tops[i] + it.y - V.y) * V.z}px) scale(${V.z}) rotate(${it.rot || 0}rad)`; }
+export function commitText() {
+  if (!textEd) return; const { it, pid, ta, isNew, styled, bar: tb } = textEd; textEd = null; tb.remove(); scrollTo(0, 0); clampV(); const text = ta.value.replace(/\s+$/, ''); ta.remove(); redraw();
+  const p = S.pages.get(pid); if (!p || (text === it.text && !isNew && !styled)) return;
+  tx('ข้อความ', () => { if (isNew) { if (text || it.t === 'note') setItems(pid, [...p.items, { ...it, id: uid('i'), text }]); } else setItems(pid, text ? p.items.map(i => i.id === it.id ? { ...it, text } : i) : p.items.filter(i => i.id !== it.id)); });
+}
+
+// ---------- pointers ----------
+const pts = new Map(); let pinch = null, vel = null, panAt = null, tap = null;
+const local = e => { const r = live.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+const world = (q, pid) => {
+  const X = V.x + q.x / V.z, Y = V.y + q.y / V.z; let i = pid ? nbOf().pages.indexOf(pid) : side() ? column(X) : 0;
+  if (!pid && !side()) while (i < tops.length - 1 && tops[i + 1] <= Y) i++;
+  const p = pageAt(i); return p && { p, i, x: X - xs[i], y: Y - tops[i] };
+};
+const draws = e => e.pointerType !== 'touch' || S.settings.finger === 'draw' || (S.settings.finger === 'auto' && !penSeen);
+function down(e) {
+  if (e.pointerType === 'mouse' && e.button === 1) e.preventDefault();
+  if (e.pointerType === 'pen') { penAt = performance.now(); if (!penSeen) { penSeen = true; emit('pen'); } }
+  if (e.pointerType === 'touch' && ((act && act.pen) || performance.now() - penAt < 350)) return; // resting palm
+  commitText(); vel = null; land(); const q = local(e); try { live.setPointerCapture(e.pointerId); } catch { }
+  pts.set(e.pointerId, { ...q, type: e.pointerType });
+  const touches = [...pts.values()].filter(p => p.type === 'touch');
+  if (touches.length === 1) tap = { t: performance.now(), n: 1, d: 0 }; else if (tap && touches.length > 1) tap.n = Math.max(tap.n, touches.length);
+  if (touches.length >= 2) { if (act && !act.pen) abort(); panAt = null; const [a, b] = touches; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, sx: (a.x + b.x) / 2, z: V.z, from: app.page }; return; }
+  if (T.tool === 'hand' || !draws(e) || e.button === 1) { panAt = { ...q, t: performance.now(), sx: q.x, sy: q.y, from: app.page }; return; }
+  begin(e, q);
+}
+const press = e => e.pointerType === 'pen' ? Math.max(.08, e.pressure || .5) : null;
+function begin(e, q) {
+  const w = world(q); if (!w) return; const { p, x, y } = w, o = T[T.tool]; act = { id: e.pointerId, pid: p.id, pen: e.pointerType === 'pen', sx: x, sy: y, q0: q, at: Date.now() };
+  if (sel && T.tool === 'lasso') {
+    const b = K.union(selected()), s = world(q, sel.pid), hd = handles(b).find(k => Math.hypot(k.x - s.x, k.y - s.y) < 22 / V.z);
+    if (hd || (s.x > b.x - 8 && s.y > b.y - 8 && s.x < b.x + b.w + 8 && s.y < b.y + b.h + 8)) { act = { ...act, pid: sel.pid, grab: hd?.k || 'move', b, sx: s.x, sy: s.y }; xf = {}; redraw(); placeBar(); return; }
+  }
+  if (x < 0 || y < 0 || x > p.w || y > p.h) { act = null; if (T.tool === 'lasso') select(null); panAt = { ...q, t: performance.now(), sx: q.x, sy: q.y, from: app.page }; return; }
+  if (['ball', 'fountain', 'brush', 'marker'].includes(T.tool)) { act.item = { t: 'stroke', pen: T.tool, c: o.c, w: o.w, p: [x, y, press(e) ?? .5] }; holdTimer(); }
+  else if (T.tool === 'shape') act.item = { t: 'shape', k: o.k === 'triangle' || o.k === 'rect' ? 'poly' : o.k, c: o.c, w: o.w, fill: o.fill, dash: o.dash, p: [x, y, x, y] };
+  else if (T.tool === 'tape') act.item = { t: 'tape', c: o.c, w: o.w, p: [x, y, x + 1, y] };
+  else if (T.tool === 'eraser') { act.cut = new Set(); act.extra = new Map(); erase(x, y); }
+  else if (T.tool === 'lasso' || T.tool === 'ask') { select(null); act.lasso = [[x, y]]; }
+  else if (T.tool === 'laser') { laser.push({ x, y, pid: p.id, t: performance.now(), start: true }); }
+  liveNeed = true;
+}
+function move(e) {
+  const q = local(e); if (e.pointerType !== 'touch') { hover = q; if (T.tool === 'eraser') liveNeed = true; }
+  const o = pts.get(e.pointerId); if (!o) return; let px = q.x - o.x, py = q.y - o.y; o.x = q.x; o.y = q.y; if (tap) tap.d += Math.hypot(px, py);
+  if (pinch) { const [a, b] = [...pts.values()].filter(p => p.type === 'touch'); if (!b) return; const d = Math.hypot(a.x - b.x, a.y - b.y), x = (a.x + b.x) / 2, y = (a.y + b.y) / 2; if (tap && tap.d < 14) return; pan(x - pinch.x, y - pinch.y); zoomAt(V.z * d / pinch.d, x, y); pinch = { ...pinch, d, x, y }; return; }
+  if (panAt) { const t = performance.now(), dt = Math.max(8, t - panAt.t), dX = q.x - panAt.sx, dY = q.y - panAt.sy;
+    if (side() && (curPage()?.w || 0) * V.z <= W) { if (!panAt.ax && Math.hypot(dX, dY) > 8) panAt.ax = Math.abs(dX) > Math.abs(dY) ? 'x' : 'y'; if (panAt.ax !== 'x') px = 0; if (panAt.ax !== 'y') py = 0; } // one direction at a time, so pages do not wobble
+    pan(px, py); panAt = { ...panAt, x: q.x, y: q.y, t, vx: px / dt * 16, vy: py / dt * 16 }; return; }
+  if (!act || act.id !== e.pointerId) return;
+  if (act.pen) penAt = performance.now();
+  const evs = e.getCoalescedEvents?.() || []; for (const ev of evs.length ? evs : [e]) drag(ev, local(ev), e.shiftKey);
+  liveNeed = true;
+}
+function drag(e, q, shift) {
+  const { x, y } = world(q, act.pid), a = act;
+  if (a.grab) {
+    const b = a.b, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    if (a.grab === 'move') xf = { dx: x - a.sx, dy: y - a.sy };
+    else if (a.grab === 'scale') xf = { k: Math.max(.08, Math.hypot(x - b.x, y - b.y) / Math.hypot(b.w, b.h || 1)), ox: b.x, oy: b.y };
+    else { let r = Math.atan2(y - cy, x - cx) + Math.PI / 2; const s = Math.PI / 12, n = Math.round(r / s) * s; if (Math.abs(r - n) < .05) r = n; xf = { a: r, ox: cx, oy: cy }; }
+  } else if (a.item?.t === 'stroke') {
+    const p = a.item.p, n = p.length; if (a.snapped) return;
+    const d = Math.hypot(x - p[n - 3], y - p[n - 2]); if (d < .35) return;
+    let pr = press(e); if (pr == null) { const v = Math.min(1, d * V.z / 26); pr = p[n - 1] * .75 + (.75 - v * .5) * .25; }
+    p.push(x, y, pr); if (Math.hypot(q.x - a.hx, q.y - a.hy) > 5 || a.hx == null) { a.hx = q.x; a.hy = q.y; holdTimer(); }
+  } else if (a.item?.t === 'shape') {
+    const k = T.shape.k; let dx = x - a.sx, dy = y - a.sy;
+    if (shift && k !== 'line' && k !== 'arrow') { const m = Math.max(Math.abs(dx), Math.abs(dy)); dx = Math.sign(dx) * m; dy = Math.sign(dy) * m; }
+    a.item = { ...a.item, p: shapePts(k, a.sx, a.sy, a.sx + dx, a.sy + dy) };
+  } else if (a.item) { const flat = Math.abs(y - a.sy) < 18; a.item = { ...a.item, p: [a.sx, a.sy, x, flat ? a.sy : y] }; }
+  else if (a.cut) erase(x, y); else if (a.lasso) a.lasso.push([x, y]); else if (T.tool === 'laser') laser.push({ x, y, pid: a.pid, t: performance.now() });
+}
+export const shapePts = (k, x, y, X, Y) => k === 'rect' ? [x, y, X, y, X, Y, x, Y] : k === 'triangle' ? [(x + X) / 2, y, X, Y, x, Y] : k === 'ellipse' ? [(x + X) / 2, (y + Y) / 2, X, (y + Y) / 2, (x + X) / 2, Y] : [x, y, X, Y];
+let hold = 0;
+function holdTimer() { clearTimeout(hold); hold = setTimeout(() => { const a = act; if (!a?.item || a.item.t !== 'stroke' || a.item.pen === 'marker' && a.item.p.length < 12) return; const r = K.recognize(a.item.p); if (!r) return; a.snapped = true; a.item = a.item.pen === 'marker' && r.k === 'line' ? { ...a.item, p: [r.p[0], r.p[1], .5, r.p[2], r.p[3], .5] } : { t: 'shape', k: r.k, c: a.item.c, w: a.item.w, fill: null, p: r.p }; liveNeed = true; navigator.vibrate?.(8); }, 550); }
+function erase(x, y) {
+  const a = act, p = S.pages.get(a.pid), r = T.eraser.w / 2; let ch = false;
+  for (const i of p.items) {
+    if (!a.cut.has(i.id)) { if (i.t === 'img' || i.t === 'text' || i.t === 'note' || !K.hit(i, x, y, r)) continue; a.cut.add(i.id); ch = true; if (i.t === 'stroke' && T.eraser.mode === 'part' && i.pen !== 'marker') a.extra.set(i.id, [i]); else continue; }
+    const parts = a.extra.get(i.id); if (parts) { a.extra.set(i.id, parts.flatMap(s => K.hit(s, x, y, r) ? (ch = true, K.eraseAt(s, x, y, r, () => uid('i'))) : [s])); }
+  }
+  if (ch) need = true;
+}
+// iPad opens the keyboard only when a field is focused inside touchend, which follows pointerup.
+function inTouch(e, f) { if (e.pointerType === 'mouse') return f(); typeNow = f; setTimeout(() => { if (typeNow === f) { typeNow = null; f(); } }, 250); }
+function up(e) {
+  const q = local(e), had = pts.delete(e.pointerId); if (!had) return;
+  if (pinch) { if (![...pts.values()].some(p => p.type === 'touch')) { const z = pinch; pinch = null; if (side() && tap?.d >= 14) snap(z.from, Math.abs(V.z / z.z - 1) < .15 ? z.x - z.sx : 0); if (tap && tap.n > 1 && tap.d < 16 && performance.now() - tap.t < 350) { const l = tap.n === 2 ? undo() : redo(); if (l) toast((tap.n === 2 ? 'ย้อนกลับ: ' : 'ทำซ้ำ: ') + l); } tap = null; } return; }
+  if (panAt) { const o = panAt; panAt = null; if (Math.hypot(q.x - o.sx, q.y - o.sy) < 8) return tapAt(q); const quick = performance.now() - o.t < 60; if (side()) snap(o.from, q.x - o.sx, quick ? o.vx || 0 : 0); if (quick && Math.hypot(side() ? 0 : o.vx || 0, o.vy || 0) > 2) vel = { x: side() ? 0 : o.vx, y: o.vy }; return; }
+  if (!act || act.id !== e.pointerId) return; clearTimeout(hold);
+  const a = act, p = S.pages.get(a.pid); act = null; liveNeed = true;
+  // a closed loop ends where it began, so for loops look at how far the line ever went
+  const still = a.lasso ? a.lasso.every(w => Math.hypot(w[0] - a.sx, w[1] - a.sy) * V.z < 8) : Math.hypot(q.x - a.q0.x, q.y - a.q0.y) < 6;
+  if (a.grab) { const t = xf; xf = null; need = true; if (t && (t.dx || t.dy || t.k || t.a)) mapSel(a.grab === 'move' ? 'ย้าย' : 'ปรับขนาด', i => K.transform(i, t)); placeBar(); return; }
+  if (a.item) {
+    let it = a.item; if (it.t === 'stroke') { it = { ...it, p: K.thin(it.p) }; if (it.p.length === 3) it.p.push(it.p[0] + .4, it.p[1] + .4, it.p[2]); } else if (still && !a.snapped) return it.t === 'tape' ? tapAt(q) : undefined;
+    if (it.t === 'stroke' && it.pen !== 'marker' && S.settings.scribble === 'on' && K.isScribble(it.p)) { const b = K.bounds(it), gone = new Set(p.items.filter(i => (i.t === 'stroke' || i.t === 'shape') && K.mostlyIn(i, b)).map(i => i.id)); if (gone.size) return tx('ขีดฆ่าเพื่อลบ', () => setItems(a.pid, p.items.filter(i => !gone.has(i.id)))); }
+    tx(TOOLS[T.tool], () => setItems(a.pid, [...p.items, { ...it, id: uid('i'), ...(app.rec ? { at: a.at } : {}) }]));
+  } else if (a.cut) { if (a.cut.size) tx('ลบด้วยยางลบ', () => setItems(a.pid, p.items.flatMap(i => a.cut.has(i.id) ? a.extra.get(i.id) || [] : [i]))); }
+  else if (a.lasso && T.tool === 'ask') { // the loop is only a gesture: nothing is written on the page
+    if (!still && a.lasso.length > 3) { emit('circle', { page: p, loop: a.lasso }); if (!T.ask.auto) inTouch(e, () => emit('circled', { focus: e.pointerType !== 'pen' })); } else toast('วงรอบสิ่งที่อยากถาม');
+  } else if (a.lasso) {
+    if (still || a.lasso.length < 4) { const i = p.items.findLast(i => K.hit(i, a.sx, a.sy, 10 / V.z)); if (i) select([i.id], p.id); else if (clip) menuPaste(q); }
+    else select(p.items.filter(i => K.inLasso(i, a.lasso)).map(i => i.id), p.id);
+  } else if (T.tool === 'text' || T.tool === 'note') {
+    const i = p.items.findLast(i => (i.t === 'text' || i.t === 'note') && K.hit(i, a.sx, a.sy)); const go = it => inTouch(e, () => editText(it, p.id));
+    if (i) return go(i); const t = T.text; go(T.tool === 'note' ? { t: 'note', x: Math.min(a.sx, p.w - 270), y: a.sy, w: 260, h: 180, text: '', size: 24, c: '#16181f', font: 'hand', bg: T.note.bg } : { t: 'text', x: a.sx, y: a.sy - t.w * .75, w: Math.max(160, p.w - a.sx - 60), text: '', size: t.w, c: t.c, font: t.font, b: t.b, align: t.align });
+  }
+}
+function menuPaste(q) { const a = h('i', { style: `position:absolute;left:${q.x}px;top:${q.y}px` }); box.append(a); menu(a, [['paste', 'วาง', () => paste()]]); setTimeout(() => a.remove(), 50); }
+function tapAt(q) { // finger tap: peel tape
+  const w = world(q); if (!w) return; const i = w.p.items.findLast(i => i.t === 'tape' && K.hit(i, w.x, w.y));
+  if (i) tx('เปิดเทป', () => setItems(w.p.id, w.p.items.map(x => x === i ? { ...i, open: !i.open } : x)));
+}
+function abort() { act = null; xf = null; clearTimeout(hold); redraw(); }
+function cancel(e) { pts.delete(e.pointerId); if (![...pts.values()].some(p => p.type === 'touch')) pinch = null; panAt = null; if (act?.id === e.pointerId) abort(); placeBar(); }
+
+export async function insertImage(blob, page = curPage()) {
+  const im = await createImageBitmap(blob).catch(() => null); if (!im) throw new Error('เปิดรูปนี้ไม่ได้');
+  const k = Math.min(1, 1800 / Math.max(im.width, im.height)), cv = h('canvas'); cv.width = im.width * k; cv.height = im.height * k; cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+  const src = await putAsset(await new Promise(r => cv.toBlob(r, /png|webp|gif/.test(blob.type) ? 'image/png' : 'image/jpeg', .88)));
+  const w = Math.min(page.w * .6, cv.width), hh = w * cv.height / cv.width, y = pageAt(app.page) === page ? Math.max(20, Math.min(page.h - hh - 20, V.y + H / V.z / 2 - tops[app.page] - hh / 2)) : 60;
+  const it = { id: uid('i'), t: 'img', x: (page.w - w) / 2, y, w, h: hh, src }; tx('แทรกรูป', () => setItems(page.id, [...S.pages.get(page.id).items, it])); if (curPage()?.id === page.id) { setTool('lasso'); select([it.id], page.id); } return it;
+}
+document.addEventListener('paste', e => { if (app.view !== 'editor' || e.target.matches('input,textarea')) return; const f = [...e.clipboardData.files].find(f => f.type.startsWith('image/')); if (f) insertImage(f).catch(x => toast(x.message)); else if (clip) paste(); });

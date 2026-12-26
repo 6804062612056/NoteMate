@@ -1,0 +1,143 @@
+// Screens: library, editor chrome, wiring.
+import { S, app, on, emit, boot, flush, saving, undo, redo, canUndo, canRedo, saveSettings } from './store.js';
+import * as E from './editor.js';
+import * as K from './ink.js';
+import { C, run, library, importFiles, loadTabs, COVER_COLORS } from './commands.js';
+import * as AI from './claude.js';
+import * as A from './audio.js';
+import * as D from './study.js';
+import * as Keys from './keys.js';
+import { $, h, icon, btn, toast, menu, popover, closePop, dialog, askText, pick } from './ui.js';
+
+const go = (n, i) => run(n, i, { progress: (a, b) => toast(`กำลังทำหน้า ${a} จาก ${b}`) }).catch(e => { if (e?.code === 'declined' || e?.name === 'AbortError') return; console.error(e); toast(/^[\x00-\x7f]*$/.test(e.message || '') ? 'ทำไม่สำเร็จ ลองอีกครั้ง' : e.message); });
+const imp = async folder => { const f = await pick('application/pdf,image/*,.json,application/json', true); if (!f.length) return; toast('กำลังนำเข้า…'); try { await importFiles(f, { folder, progress: (a, b) => toast(`กำลังนำเข้าหน้า ${a} จาก ${b}`) }); toast('นำเข้าแล้ว'); } catch (e) { console.error(e); toast('นำเข้าไม่สำเร็จ: ' + e.message); } };
+window.notemate = { run, commands: () => Object.entries(C).map(([name, [, description, input_schema]]) => ({ name, description, input_schema })) };
+
+// ---------- library ----------
+let query = '', hits = null, sort = 'updated';
+const filterOf = () => app.filter.kind === 'folder' ? app.filter.id : undefined;
+function drawSide() {
+  const f = app.filter, item = (ic, t, flt, n, depth = 0) => h('button', { type: 'button', class: 'nav', 'aria-current': f.kind === flt.kind && f.id === flt.id ? 'page' : null, style: `padding-left:${14 + depth * 18}px`, onclick: () => { query = ''; hits = null; library(flt); } }, icon(ic, 22), h('span', null, t), n ? h('small', null, n) : null);
+  const nb = [...S.notebooks.values()], live = nb.filter(n => !n.trashed), kids = (p, d) => [...S.folders.values()].filter(x => x.parent === p).sort((a, b) => a.name.localeCompare(b.name, 'th')).flatMap(x => [item('folder', x.name, { kind: 'folder', id: x.id }, live.filter(n => n.folder === x.id).length, d), ...kids(x.id, d + 1)]);
+  $('#side').replaceChildren(h('h1', null, 'NoteMate'), h('nav', null, item('all', 'สมุดทั้งหมด', { kind: 'all' }, live.length), item('star', 'รายการโปรด', { kind: 'fav' }, live.filter(n => n.fav).length), item('cards', 'การ์ดทบทวน', { kind: 'decks' }, S.decks.size), kids(null, 0),
+    h('button', { type: 'button', class: 'nav', onclick: async () => { const n = await askText('โฟลเดอร์ใหม่'); if (n) go('create_folder', { name: n, parent: filterOf() }); } }, icon('plus', 22), h('span', null, 'โฟลเดอร์ใหม่')), item('trash', 'ถังขยะ', { kind: 'trash' }, nb.length - live.length)),
+    h('div', { class: 'foot' }, h('p', { id: 'saved' }, savedText()), h('button', { type: 'button', class: 'nav', onclick: prefs }, icon('gear', 22), h('span', null, 'ตั้งค่า'))));
+}
+const savedText = () => saving.temp ? 'บันทึกบนเครื่องนี้ไม่ได้ ข้อมูลจะหายเมื่อปิดหน้า' : ({ saved: 'บันทึกแล้ว', dirty: 'กำลังบันทึก…', error: 'บันทึกไม่สำเร็จ กำลังลองใหม่' })[saving.state] + ' · ' + saving.where;
+const cover = n => h('div', { class: 'cover k-' + n.cover.k, style: `--c:${n.cover.c};--t:${lum(n.cover.c) > .55 ? '#16181f' : '#fff'}` }, h('b', null, n.name));
+const lum = c => { const v = c.length < 7 ? [...c.slice(1, 4)].map(x => parseInt(x + x, 16)) : [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return (v[0] * .299 + v[1] * .587 + v[2] * .114) / 255; };
+const ago = t => { const d = (Date.now() - t) / 6e4; return d < 1 ? 'เมื่อสักครู่' : d < 60 ? `${d | 0} นาทีก่อน` : d < 1440 ? `${d / 60 | 0} ชม.ก่อน` : new Date(t).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }); };
+function drawLibrary() {
+  drawSide(); const f = app.filter, folder = S.folders.get(f.id), title = query ? `ผลค้นหา “${query}”` : f.kind === 'fav' ? 'รายการโปรด' : f.kind === 'decks' ? 'การ์ดทบทวน' : f.kind === 'trash' ? 'ถังขยะ' : folder?.name || 'สมุดทั้งหมด';
+  let l = [...S.notebooks.values()].filter(n => query ? !n.trashed && n.name.toLowerCase().includes(query.toLowerCase()) : f.kind === 'trash' ? n.trashed : !n.trashed && (f.kind === 'fav' ? n.fav : f.kind === 'folder' ? n.folder === f.id : true));
+  l.sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name, 'th') : b[sort] - a[sort]);
+  $('#shelf-title').textContent = title; $('#folder-more').hidden = !folder || !!query; $('#empty-trash').hidden = f.kind !== 'trash' || !l.length;
+  if (f.kind === 'decks' && !query) return drawDecks();
+  const subs = query || f.kind === 'fav' || f.kind === 'trash' ? [] : [...S.folders.values()].filter(x => x.parent === (f.id || null));
+  $('#grid').replaceChildren(...(query || f.kind === 'fav' || f.kind === 'trash' ? [] : [h('button', { type: 'button', class: 'book newtile', onclick: e => newMenu(e.currentTarget) }, h('div', null, icon('plus', 38)), h('span', { class: 'nm' }, 'สร้างใหม่'))]), ...subs.map(x => h('button', { type: 'button', class: 'book fold', onclick: () => library({ kind: 'folder', id: x.id }) }, h('div', { class: 'folder' }), h('span', { class: 'nm' }, x.name), h('small', null, [...S.notebooks.values()].filter(n => n.folder === x.id && !n.trashed).length + ' เล่ม'))),
+    ...l.map(n => h('div', { class: 'book' }, h('button', { type: 'button', class: 'open', 'aria-label': 'เปิด ' + n.name, onclick: () => n.trashed ? toast('กู้คืนก่อนถึงจะเปิดได้') : go('open_notebook', { notebook_id: n.id }) }, cover(n)), h('div', { class: 'cap' }, h('div', null, h('span', { class: 'nm' }, n.name), h('small', null, `${n.pages.length} หน้า · ${ago(n.updated)}`)), btn(n.fav ? 'star' : 'more', 'ตัวเลือกของ ' + n.name, e => bookMenu(e.currentTarget, n), { class: 'ib' + (n.fav ? ' fav' : '') })))));
+  const none = !l.length && !subs.length; $('#none').hidden = !none; if (none) $('#none').replaceChildren(...(query ? [h('p', null, 'ไม่พบชื่อสมุดที่ตรงกัน')] : f.kind === 'trash' ? [h('p', null, 'ถังขยะว่าง')] : f.kind === 'fav' ? [h('p', null, 'กดปุ่มใต้สมุด แล้วเลือก “ใส่รายการโปรด”')] : [h('div', { class: 'cover k-plain', style: '--c:#ffd43b;--t:#16181f' }, h('b', null, 'เล่มแรก')), h('p', null, 'ยังไม่มีสมุด เริ่มเล่มแรก นำเข้า PDF หรือให้ AI จัดให้'), h('div', { class: 'row' }, h('button', { type: 'button', class: 'pri', onclick: newBook }, 'สร้างสมุด'), h('button', { type: 'button', class: 'sec', onclick: () => imp(filterOf()) }, 'นำเข้าไฟล์'))]));
+  const R = $('#results'); R.hidden = !query; if (query) R.replaceChildren(...(hits ? hits.filter(x => x.page).map(x => h('button', { type: 'button', class: 'hit', onclick: () => go('open_notebook', { notebook_id: x.notebook_id, page: x.page }) }, h('b', null, `${x.notebook} หน้า ${x.page}`), h('span', null, x.excerpt))) : [h('p', null, 'กำลังค้นในหน้า…')]));
+}
+function drawDecks() {
+  $('#results').hidden = true; $('#none').hidden = true;
+  $('#grid').replaceChildren(h('button', { type: 'button', class: 'book newtile', onclick: () => D.edit(null, go) }, h('div', null, icon('plus', 38)), h('span', { class: 'nm' }, 'ชุดการ์ดใหม่')), ...[...S.decks.values()].sort((a, b) => b.created - a.created).map(d => { const n = D.due(d).length; return h('div', { class: 'book' }, h('button', { type: 'button', class: 'open deck', 'aria-label': 'ทบทวน ' + d.name, onclick: () => go('study_deck', { deck_id: d.id }) }, h('b', null, d.cards[0]?.q || 'ยังไม่มีการ์ด')), h('div', { class: 'cap' }, h('div', null, h('span', { class: 'nm' }, d.name), h('small', null, `${d.cards.length} ใบ · ${n ? `ถึงเวลา ${n}` : 'ทบทวนครบ'}`)), btn('more', 'ตัวเลือกของ ' + d.name, e => menu(e.currentTarget, [['cards', 'ทบทวน', () => go('study_deck', { deck_id: d.id })], ['text', 'แก้การ์ด', () => D.edit(d.id, go)], ['trash', 'ลบชุดนี้', async () => { if (await go('delete_deck', { deck_id: d.id })) toast('ลบแล้ว'); }, true]])))); }));
+}
+function bookMenu(at, n) {
+  const id = { notebook_id: n.id }; if (n.trashed) return menu(at, [['undo', 'กู้คืน', () => go('trash_notebook', { ...id, restore: true })], ['trash', 'ลบถาวร', () => go('delete_forever', { notebook_ids: [n.id] }), true]]);
+  menu(at, [['star', n.fav ? 'เอาออกจากรายการโปรด' : 'ใส่รายการโปรด', () => go('update_notebook', { ...id, favorite: !n.fav })], ['text', 'แก้ชื่อและปก', () => bookDialog(n)], ['folder', 'ย้ายไปโฟลเดอร์', () => moveTo(n)], ['copy', 'ทำสำเนา', () => go('duplicate_notebook', id)], ['share', 'ส่งออก PDF', () => go('export', { format: 'pdf', ...id })], ['down', 'ไฟล์สำรอง', () => go('export', { format: 'backup', ...id })], ['trash', 'ย้ายไปถังขยะ', () => go('trash_notebook', id), true]]);
+}
+async function moveTo(n) { const s = h('select', { id: 'move-to' }, h('option', { value: '' }, 'ไม่อยู่ในโฟลเดอร์'), [...S.folders.values()].map(f => h('option', { value: f.id, selected: f.id === n.folder }, f.name))); if (await dialog('ย้าย ' + n.name, h('label', null, 'โฟลเดอร์', s), [['ยกเลิก', null], ['ย้าย', true]])) go('update_notebook', { notebook_id: n.id, folder_id: s.value }); }
+const radios = (name, list, val, draw) => h('div', { class: 'opts', role: 'radiogroup' }, list.map(([v, t]) => h('label', { class: 'opt', title: t }, h('input', { type: 'radio', name, value: v, checked: v === val, 'aria-label': t }), draw(v, t))));
+const paperPic = (kind, color = 'white') => { const cv = K.pageCanvas({ w: 480, h: 680, paper: { kind, color }, items: [] }, .25); return cv; };
+async function bookDialog(n) {
+  const name = h('input', { id: 'book-name', value: n?.name || '', placeholder: 'สมุดใหม่', maxlength: 120, autocomplete: 'off' }), land = h('input', { type: 'checkbox', id: 'book-land' });
+  const f = h('div', { class: 'bookform' }, h('label', null, 'ชื่อสมุด', name), h('p', null, 'สีปก'), radios('cc', COVER_COLORS.map(c => [c, c]), n?.cover.c || COVER_COLORS[S.notebooks.size % 8], c => h('i', { class: 'dot', style: `--c:${c}` })), h('p', null, 'ลายปก'), radios('ck', [['plain', 'เรียบ'], ['band', 'คาด'], ['stripes', 'ริ้ว'], ['dots', 'จุด'], ['arc', 'โค้ง'], ['grid', 'ตาราง']], n?.cover.k || 'band', k => h('i', { class: 'mini cover k-' + k, style: '--c:#7a7f8c' })),
+    n ? null : [h('p', null, 'กระดาษ'), radios('pk', Object.entries(K.PAPERS), 'ruled', (k, t) => h('i', { class: 'pp' }, paperPic(k), t)), h('p', null, 'สีกระดาษ'), radios('pc', [['white', 'ขาว'], ['yellow', 'เหลือง'], ['dark', 'ดำ']], 'white', c => h('i', { class: 'dot', style: `--c:${K.PAPER_COLORS[c]}` })), h('label', { class: 'chk' }, land, 'แนวนอน')]);
+  if (!await dialog(n ? 'แก้ชื่อและปก' : 'สมุดใหม่', f, [['ยกเลิก', null], [n ? 'บันทึก' : 'สร้างและเปิด', true]])) return;
+  const v = k => f.querySelector(`[name=${k}]:checked`).value, a = { name: name.value.trim() || n?.name || 'สมุดใหม่', cover_color: v('cc'), cover: v('ck') };
+  return n ? go('update_notebook', { notebook_id: n.id, ...a }) : go('create_notebook', { ...a, folder_id: filterOf(), paper: v('pk'), paper_color: v('pc'), landscape: land.checked });
+}
+const newBook = () => bookDialog();
+const quick = () => go('create_notebook', { name: 'โน้ตด่วน ' + new Date().toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), folder_id: filterOf(), paper: 'dots' });
+const newMenu = at => menu(at, [['all', 'สมุด', newBook], ['ball', 'โน้ตด่วน', quick], ['cards', 'ชุดการ์ดทบทวน', () => { library({ kind: 'decks' }); D.edit(null, go); }], ['folder', 'โฟลเดอร์', async () => { const n = await askText('โฟลเดอร์ใหม่'); if (n) go('create_folder', { name: n, parent: filterOf() }); }], ['down', 'นำเข้า PDF รูป หรือไฟล์สำรอง', () => imp(filterOf())]]);
+async function prefs() {
+  const tx = (v, t) => h('i', { class: 'tx' }, t), s = S.settings, f = h('div', { class: 'bookform' }, h('p', null, 'AI'), AI.keyForm(), h('p', null, 'นิ้วบนหน้ากระดาษ'), radios('finger', [['auto', 'เขียนได้ จนกว่าจะใช้ Apple Pencil'], ['draw', 'เขียนเสมอ'], ['scroll', 'เลื่อนหน้าเสมอ']], s.finger, (v, t) => h('i', { class: 'tx' }, t)), h('p', null, 'แป้นพิมพ์'), radios('keys', [['ipad', 'ของ iPad'], ['app', 'ในแอป (ใช้เมื่อของ iPad ไม่ขึ้น)']], Keys.active() ? 'app' : 'ipad', tx), h('p', null, 'เลื่อนหน้า'), radios('scroll', [['vertical', 'ขึ้นลง'], ['horizontal', 'ซ้ายขวา ทีละหน้า']], s.scroll, tx), h('p', null, 'แผง AI'), radios('ai_side', [['left', 'อยู่ซ้าย'], ['right', 'อยู่ขวา']], s.ai_side, tx), h('small', null, 'ลากขอบแผงเพื่อปรับความกว้าง'), h('p', null, 'ขีดฆ่าด้วยปากกาเพื่อลบ'), radios('scribble', [['off', 'ปิด'], ['on', 'เปิด']], s.scribble, tx), h('p', null, 'แถบเครื่องมือ'), radios('bar', [['top', 'บน'], ['left', 'ซ้าย'], ['right', 'ขวา']], s.bar, (v, t) => h('i', { class: 'tx' }, t)), h('p', null, 'สีของแอป'), radios('theme', [['auto', 'ตามเครื่อง'], ['light', 'สว่าง'], ['dark', 'มืด']], s.theme, (v, t) => h('i', { class: 'tx' }, t)),
+    h('div', { class: 'row' }, h('button', { type: 'button', class: 'sec', onclick: () => go('export', { format: 'backup', all: true }) }, 'สำรองทุกเล่ม')));
+  f.addEventListener('change', e => e.target.name === 'keys' ? Keys.use(e.target.value === 'app') : e.target.name && go('update_settings', { [e.target.name]: e.target.value })); await dialog('ตั้งค่า', f, [['เสร็จ', true]]);
+}
+
+// ---------- editor chrome ----------
+const order = ['hand', 'fountain', 'ball', 'brush', 'marker', 'eraser', 'lasso', 'shape', 'ask', 'text', 'note', 'tape', 'laser'];
+function drawRail() {
+  const T = E.T, t = T[T.tool], W = E.WIDTHS[T.tool];
+  $('#rail').replaceChildren(h('div', { class: 'tools' }, order.map(n => btn(n, E.TOOLS[n], e => { const again = T.tool === n; go('set_tool', { tool: n }); if (again) options($(`#rail [data-t=${n}]`), n); }, { 'aria-pressed': String(T.tool === n), 'data-t': n })), btn('img', 'แทรกรูป', async () => { const [f] = await pick('image/*'); if (f) E.insertImage(f).catch(e => toast(e.message)); }), btn('elems', 'ชิ้นส่วน', e => D.shelf(e.currentTarget, go))),
+    t.c || t.bg || W ? h('div', { class: 'quick' }, t.c || t.bg ? palette(T.tool).slice(0, 5).map(c => dot(c, T.tool)) : null, W ? W.map(w => h('button', { type: 'button', class: 'wd', 'aria-label': 'ขนาด ' + w, 'aria-pressed': String(t.w === w), onclick: () => go('set_tool', { tool: T.tool, width: w }) }, h('i', { style: `--w:${4 + W.indexOf(w) * 6}px` }))) : null) : '');
+}
+const palette = n => n === 'marker' ? E.MARKS : n === 'note' ? E.NOTES : n === 'tape' ? ['#f2a900', '#e0312f', '#2447f9', '#0c8a5b', '#16181f'] : [...new Set([E.T[n].c, ...E.COLORS])];
+const dot = (c, n) => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': 'สี ' + c, 'aria-pressed': String((E.T[n].c || E.T[n].bg) === c), onclick: () => go('set_tool', { tool: n, color: c }) });
+function options(at, n) {
+  const t = E.T[n], set = (k, v) => { E.setTool(n, { [k]: v }); closePop(); options($(`#rail [data-t=${n}]`), n); }, seg = (k, l) => h('div', { class: 'seg' }, l.map(([v, x]) => h('button', { type: 'button', 'aria-pressed': String(t[k] === v), onclick: () => set(k, v) }, x)));
+  if (['hand', 'lasso', 'laser'].includes(n)) return;
+  if (n === 'ask') return popover(at, h('div', { class: 'optsbox' }, h('b', null, 'วงถาม AI'), seg('auto', [[false, 'แนบรูป รอพิมพ์แล้วกดส่ง'], [true, 'วงแล้วส่งเลย']]), h('small', null, 'วงรอบโจทย์หรือรูป ส่วนที่วงจะไปเป็นรูปแนบในช่องข้อความของ AI และไม่มีเส้นติดบนหน้า'))); const [a, , b] = E.WIDTHS[n] || [];
+  popover(at, h('div', { class: 'optsbox' }, h('b', null, E.TOOLS[n]), t.c || t.bg ? h('div', { class: 'sw' }, palette(n).map(c => dot(c, n)), n !== 'note' ? h('label', { class: 'dot pickc', title: 'สีอื่น' }, h('input', { type: 'color', id: 'any-color', 'aria-label': 'เลือกสีอื่น', value: t.c.slice(0, 7), onchange: e => set('c', e.target.value) })) : null) : null,
+    a ? h('label', null, n === 'text' ? 'ขนาดตัวอักษร' : 'ขนาด', h('input', { type: 'range', id: 'tool-width', min: a / 2, max: b * 2, step: .5, value: t.w, onchange: e => set('w', +e.target.value) })) : null,
+    n === 'shape' ? [seg('k', [['rect', 'สี่เหลี่ยม'], ['ellipse', 'วงรี'], ['triangle', 'สามเหลี่ยม'], ['line', 'เส้น'], ['arrow', 'ลูกศร']]), seg('dash', [[false, 'เส้นทึบ'], [true, 'เส้นประ']]), h('div', { class: 'seg' }, [[null, 'ไม่เติมสี'], [t.c + '33', 'เติมสี']].map(([v, x]) => h('button', { type: 'button', 'aria-pressed': String(!!t.fill === !!v), onclick: () => set('fill', v) }, x))), h('small', null, 'เคล็ดลับ: วาดด้วยปากกาแล้วค้างไว้ เส้นจะกลายเป็นรูปทรง')] : null,
+    n === 'eraser' ? seg('mode', [['stroke', 'ลบทั้งเส้น'], ['part', 'ลบเฉพาะที่ถู']]) : null,
+    n === 'text' ? [seg('font', [['sans', 'ปกติ'], ['hand', 'ลายมือ'], ['serif', 'มีหัว'], ['mono', 'โค้ด']]), seg('b', [[false, 'บาง'], [true, 'หนา']]), seg('align', [['left', 'ซ้าย'], ['center', 'กลาง'], ['right', 'ขวา']])] : null));
+}
+function drawTop() {
+  const n = S.notebooks.get(app.nb); if (!n) return library(); drawTabs(); $('#pos').textContent = `${app.page + 1} / ${n.pages.length}`; $('#prev').disabled = !app.page; $('#next').disabled = app.page >= n.pages.length - 1; $('#undo').disabled = !canUndo(); $('#redo').disabled = !canRedo(); $('#mark').setAttribute('aria-pressed', String(!!E.curPage()?.mark)); $('#zoom').textContent = Math.round(E.view.z * 100) + '%';
+}
+let tabKey = '';
+function drawTabs() {
+  app.tabs = app.tabs.filter(i => S.notebooks.get(i) && !S.notebooks.get(i).trashed); const k = app.nb + app.tabs.map(i => i + S.notebooks.get(i).name + S.notebooks.get(i).cover.c).join(); if (k === tabKey) return; tabKey = k;
+  $('#tabs').replaceChildren(...app.tabs.map(i => { const n = S.notebooks.get(i), cur = i === app.nb; return h('div', { class: 'tab' + (cur ? ' cur' : '') }, h('button', { type: 'button', class: 'tn', 'aria-current': cur ? 'page' : null, title: cur ? 'แก้ชื่อและปก' : n.name, onclick: () => cur ? bookDialog(S.notebooks.get(i)) : go('open_notebook', { notebook_id: i }) }, h('i', { style: `background:${n.cover.c}` }), h('span', null, n.name)), h('button', { type: 'button', class: 'tx', 'aria-label': 'ปิดแท็บ ' + n.name, onclick: () => go('close_tab', { notebook_id: i }) }, icon('x', 16))); }));
+  $('#tabs .cur')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+function findIn(at) {
+  const out = h('div', { class: 'hits' }), i = h('input', { type: 'search', id: 'find-in-book', placeholder: 'ค้นในสมุดนี้', 'aria-label': 'ค้นในสมุดนี้', autocomplete: 'off' }); let t;
+  i.oninput = () => { clearTimeout(t); t = setTimeout(async () => { const q = i.value.trim(), r = q ? (await go('search', { query: q }))?.results.filter(x => x.page && x.notebook_id === app.nb) || [] : []; if (q === i.value.trim()) out.replaceChildren(...r.map(x => h('button', { type: 'button', class: 'hit', onclick: () => { closePop(); go('go_to_page', { page: x.page }); } }, h('b', null, 'หน้า ' + x.page), h('span', null, x.excerpt))), q && !r.length ? h('small', null, 'ไม่พบ ถ้าเป็นลายมือ ให้ AI อ่านหน้านั้นก่อน') : ''); }, 250); };
+  popover(at, h('div', { class: 'optsbox' }, i, out)); i.focus();
+}
+let thumbs = new Map(), io, onlyMarked = false;
+function drawPages() {
+  const el = $('#pages'); if (el.hidden) return; const n = S.notebooks.get(app.nb); if (!n) return;
+  io?.disconnect(); io = new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting) return; const p = S.pages.get(e.target.dataset.id); if (!p) return; let t = thumbs.get(p.id); if (t?.p !== p || t.e !== epoch) thumbs.set(p.id, t = { p, e: epoch, cv: E.thumb(p, 260) }); e.target.replaceChildren(t.cv); }), { root: el, rootMargin: '300px' });
+  const y = el.scrollTop; el.replaceChildren(h('header', null, h('b', null, 'หน้า'), btn('mark', 'ดูเฉพาะหน้าที่คั่นไว้', () => { onlyMarked = !onlyMarked; drawPages(); }, { class: 'ib', 'aria-pressed': String(onlyMarked) }), btn('plus', 'เพิ่มหน้า', e => addMenu(e.currentTarget)), btn('x', 'ปิด', () => togglePages(false))), onlyMarked && !n.pages.some(i => S.pages.get(i)?.mark) ? h('small', null, 'ยังไม่มีหน้าที่คั่นไว้') : '', h('ol', null, n.pages.map((id, i) => { const p = S.pages.get(id); if (onlyMarked && !p?.mark) return null; const t = h('button', { type: 'button', class: 'th', 'data-id': id, style: `aspect-ratio:${p?.w || 1}/${p?.h || 1.414}`, 'aria-label': 'ไปหน้า ' + (i + 1), 'aria-current': i === app.page ? 'page' : null, onclick: () => go('go_to_page', { page: i + 1 }) }); io.observe(t); return h('li', null, t, h('div', null, h('span', null, (p?.mark ? '★ ' : '') + (i + 1) + (p?.title ? ' ' + p.title : '')), btn('more', 'ตัวเลือกหน้า ' + (i + 1), e => pageMenu(e.currentTarget, id, i)))); }))); el.scrollTop = y;
+}
+let epoch = 0; const togglePages = v => { const el = $('#pages'); el.hidden = v == null ? !el.hidden : !v; drawPages(); el.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' }); };
+function pageMenu(at, id, i) { const p = S.pages.get(id), n = S.notebooks.get(app.nb).pages.length; if (!p) return; menu(at, [['mark', p.mark ? 'เอาที่คั่นออก' : 'คั่นหน้านี้', () => go('update_page', { page_id: id, bookmark: !p.mark })], ['text', 'ตั้งชื่อหน้า', async () => { const t = await askText('ชื่อหน้า', p.title); if (t != null) go('update_page', { page_id: id, title: t }); }], ['copy', 'ทำสำเนา', () => go('duplicate_page', { page_id: id })], i > 0 && ['undo', 'เลื่อนขึ้น', () => go('move_page', { page_id: id, to: i })], i < n - 1 && ['redo', 'เลื่อนลง', () => go('move_page', { page_id: id, to: i + 2 })], ['trash', 'ลบหน้า', () => go('delete_pages', { page_ids: [id] }), true]]); }
+const paperGrid = f => h('div', { class: 'papers' }, Object.entries(K.PAPERS).map(([k, t]) => h('button', { type: 'button', onclick: () => { closePop(); f(k); } }, paperPic(k, E.curPage()?.paper.color), t)));
+const addMenu = at => popover(at, h('div', { class: 'optsbox' }, h('b', null, 'เพิ่มหน้าหลังหน้านี้'), paperGrid(k => go('add_pages', { paper: k }))));
+function moreMenu(at) {
+  menu(at, [['fit', 'พอดีความกว้าง', () => go('set_zoom', { zoom: 0 })], ['all', 'เปลี่ยนกระดาษหน้านี้', () => popover($('#more'), h('div', { class: 'optsbox' }, h('b', null, 'กระดาษของหน้านี้'), paperGrid(k => go('update_page', { paper: k })), h('div', { class: 'seg' }, [['white', 'ขาว'], ['yellow', 'เหลือง'], ['dark', 'ดำ']].map(([v, t]) => h('button', { type: 'button', onclick: () => { closePop(); go('update_page', { paper_color: v }); } }, t)))))], E.hasClip() && ['paste', 'วาง', () => E.paste()], ['share', 'ส่งออกทั้งเล่มเป็น PDF', () => go('export', { format: 'pdf' })], ['img', 'ส่งออกหน้านี้เป็นรูป', () => go('export', { format: 'png' })], ['down', 'ไฟล์สำรองของเล่มนี้', () => go('export', { format: 'backup' })], ['gear', 'ตั้งค่า', prefs], ['trash', 'ลบทุกอย่างบนหน้านี้', () => go('delete_items', { kind: 'all' }), true]]);
+}
+function drawAll() { document.body.dataset.view = app.view; if (app.view === 'library') drawLibrary(); else { drawTop(); drawRail(); drawPages(); } }
+function look() { const s = S.settings, r = document.documentElement; if (s.theme === 'auto') { if (r.dataset.own) { delete r.dataset.theme; delete r.dataset.own; } } else { r.dataset.theme = s.theme; r.dataset.own = 1; } r.dataset.bar = s.bar; r.dataset.ai = s.ai_side; r.dataset.scroll = s.scroll; r.style.setProperty('--aiw', s.ai_width + 'px'); requestAnimationFrame(() => E.setDesk(getComputedStyle($('#desk')).backgroundColor)); }
+
+async function start() {
+  $('#new').onclick = e => newMenu(e.currentTarget); $('#empty-trash').onclick = () => go('delete_forever', {}); $('#sort').onchange = e => { sort = e.target.value; drawLibrary(); };
+  $('#folder-more').onclick = e => { const f = S.folders.get(app.filter.id); menu(e.currentTarget, [['text', 'เปลี่ยนชื่อ', async () => { const n = await askText('เปลี่ยนชื่อโฟลเดอร์', f.name); if (n) go('update_folder', { folder_id: f.id, name: n }); }], ['trash', 'ลบโฟลเดอร์ (สมุดไม่หาย)', () => go('delete_folder', { folder_id: f.id }), true]]); };
+  let st; $('#find').oninput = e => { query = e.target.value.trim(); hits = null; drawLibrary(); clearTimeout(st); const q = query; if (q) st = setTimeout(async () => { const r = await go('search', { query: q }); if (q === query) { hits = r?.results || []; drawLibrary(); } }, 350); };
+  const act = { back: () => library(), 'tab-add': () => library(), search: e => findIn(e.currentTarget), undo: () => go('undo'), redo: () => go('redo'), add: e => addMenu(e.currentTarget), mark: () => go('update_page', { bookmark: !E.curPage().mark }), more: e => moreMenu(e.currentTarget), list: () => togglePages(), zoom: () => go('set_zoom', { zoom: 0 }), prev: () => go('go_to_page', { page: Math.max(1, app.page) }), next: () => go('go_to_page', { page: app.page + 2 }), mic: e => A.panel(e.currentTarget, go) };
+  for (const k in act) $('#' + k).onclick = act[k]; for (const b of document.querySelectorAll('.ask-claude')) b.onclick = () => AI.toggle();
+  E.mount($('#desk')); AI.mount($('#claude')); look();
+  try { await boot(); } catch (e) { console.error(e); $('#loading').replaceChildren(h('p', null, 'เปิดข้อมูลสมุดไม่ได้ ตรวจอินเทอร์เน็ตแล้วโหลดหน้าใหม่'), h('button', { type: 'button', class: 'pri', onclick: () => location.reload() }, 'โหลดใหม่')); return; }
+  $('#loading').remove(); loadTabs(); look(); drawAll();
+  let q = 0; const soon = () => { if (!q) q = requestAnimationFrame(() => { q = 0; if (app.view === 'library') drawLibrary(); else { drawTop(); drawPages(); } }); };
+  on('nav', () => { closePop(); drawAll(); }); on('change', soon); on('history', () => app.view === 'editor' && drawTop()); on('tool', () => app.view === 'editor' && drawRail()); on('settings', look); on('replay', E.redraw); on('keep', () => D.keep(go)); on('rec', () => $('#mic').setAttribute('aria-pressed', String(!!app.rec))); on('saving', () => { const e = $('#saved'); if (e) e.textContent = savedText(); $('#warn').hidden = saving.state !== 'error'; });
+  let pg = -1; const n0 = () => E.curPage()?.id; on('view', () => { drawTop(); if (pg !== app.page) { pg = app.page; $('#pages').querySelectorAll('.th').forEach(t => t.dataset.id === n0() ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current')); } });
+  on('pen', () => S.settings.finger === 'auto' && toast('พบ Apple Pencil แล้ว จากนี้นิ้วใช้เลื่อนหน้า'));
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', look); document.fonts?.addEventListener?.('loadingdone', () => { epoch++; });
+  Promise.all(['26px Anuphan', '700 26px Anuphan', '24px Mali', '700 24px Mali', '24px "Noto Serif Thai"'].map(f => document.fonts.load(f, 'กa').catch(() => 0)));
+}
+addEventListener('keydown', e => {
+  if (app.view !== 'editor' || e.target.matches('input,textarea,select') || document.querySelector('dialog')) return; const m = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+  if (m && k === 'z') { e.preventDefault(); go(e.shiftKey ? 'redo' : 'undo'); } else if (m && k === 'c') E.copySel(); else if (m && k === 'x') E.copySel(true); else if (m && k === 'd') { e.preventDefault(); if (E.sel) E.paste(E.selected(), 24); } else if (m && k === 'a') { e.preventDefault(); go('select_items', { ids: E.curPage().items.map(i => i.id) }); }
+  else if (k === 'delete' || k === 'backspace') E.removeSel(); else if (k === 'escape') E.select(null); else if (k === 'pagedown' || k === 'arrowright') E.goTo(app.page + 1); else if (k === 'pageup' || k === 'arrowleft') E.goTo(app.page - 1);
+  else if (!m) { const t = { p: E.T.last, h: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', v: 'hand', q: 'ask' }[k]; if (t) go('set_tool', { tool: t }); }
+});
+addEventListener('beforeunload', () => { flush(); });
+start();
+if (!window.claude?.use && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(console.warn);
