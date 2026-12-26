@@ -40,7 +40,7 @@ export function tune(name, opts) { if (!TOOLS[name]) throw new Error('ไม่�
 const GAP = 26, V = { x: 0, y: 0, z: 1 };
 let base, live, bc, lc, box, W = 0, H = 0, D = 1, moving = false, tops = [], xs = [], anim = null, maxW = 1000, need = true, liveNeed = false, settle = 0, penSeen = false, penAt = 0;
 export let sel = null; // {pid, ids:Set}
-const FADE = 700; let typeNow = null, clip = null, act = null, xf = null, textEd = null, laser = [], hover = null;
+const HOLD = 900, FADE = 900; let typeNow = null, clip = null, act = null, xf = null, textEd = null, laser = [], hover = null;
 export const nbOf = () => S.notebooks.get(app.nb);
 export const pageAt = i => S.pages.get(nbOf()?.pages[i]);
 export const curPage = () => pageAt(app.page);
@@ -149,7 +149,7 @@ function paint() {
 function paintLive() {
   lc.setTransform(1, 0, 0, 1, 0, 0); lc.clearRect(0, 0, live.width, live.height);
   const at = pid => { const i = nbOf()?.pages.indexOf(pid), p = S.pages.get(pid); if (!p || i < 0) return null; toPage(lc, p, i); return p; };
-  if (act?.item) { const p = at(act.pid); if (p) { lc.save(); lc.beginPath(); lc.rect(0, 0, p.w, p.h); lc.clip(); const it = act.item; if (it.t === 'stroke') { lc.fillStyle = lc.strokeStyle = it.c; if (it.pen === 'marker') { lc.globalAlpha = .5; lc.lineWidth = it.w; lc.lineJoin = 'round'; lc.stroke(K.strokePath(it, true)); } else K.fillStroke(lc, it, true); } else K.drawItem(lc, it, false); lc.restore(); } }
+  if (act?.item) { const p = at(act.pid); if (p) { lc.save(); lc.beginPath(); lc.rect(0, 0, p.w, p.h); lc.clip(); const it = act.item; if (it.t === 'stroke') { lc.fillStyle = lc.strokeStyle = it.c; if (it.pen === 'marker') { lc.globalAlpha = .5; K.fillMarker(lc, it, true); } else K.fillStroke(lc, it, true); } else K.drawItem(lc, it, false); lc.restore(); } }
   if (act?.lasso) { at(act.pid); const q = T.tool === 'ask'; lc.strokeStyle = q ? '#e0312f' : '#2447f9'; lc.lineWidth = (q ? 3.5 : 2) / V.z; lc.lineCap = lc.lineJoin = 'round'; if (!q) lc.setLineDash([7 / V.z, 5 / V.z]); lc.beginPath(); act.lasso.forEach((q, i) => i ? lc.lineTo(...q) : lc.moveTo(...q)); lc.stroke(); lc.fillStyle = 'rgba(36,71,249,.07)'; lc.fill(); lc.setLineDash([]); }
   if (crop) { if (at(crop.pid)) drawCrop(lc); }
   else if (sel) {
@@ -163,8 +163,8 @@ function paintLive() {
   }
   if (hover && T.tool === 'eraser') { lc.setTransform(D, 0, 0, D, 0, 0); lc.strokeStyle = '#7a7f8c'; lc.lineWidth = 1.5; lc.beginPath(); lc.arc(hover.x, hover.y, T.eraser.w / 2 * V.z, 0, 7); lc.stroke(); }
   if (laser.length) {
-    const now = performance.now(); for (const l of laser) if (!l.end && act?.ray !== l) l.end = now; laser = laser.filter(l => !l.end || now - l.end < FADE); lc.lineCap = lc.lineJoin = 'round'; lc.strokeStyle = T.laser.c; // a line stays while the pen is down, then fades as one
-    for (const { pid, p: q, end } of laser) { if (!at(pid)) continue; lc.globalAlpha = end ? 1 - (now - end) / FADE : 1; lc.lineWidth = 5 / V.z; lc.beginPath(); lc.moveTo(...q[0]); for (let i = 1; i < q.length - 1; i++) lc.quadraticCurveTo(...q[i], (q[i][0] + q[i + 1][0]) / 2, (q[i][1] + q[i + 1][1]) / 2); lc.lineTo(...q.at(-1)); lc.stroke(); }
+    const now = performance.now(); for (const l of laser) l.end = act?.ray ? 0 : l.end || now; laser = laser.filter(l => !l.end || now - l.end < HOLD + FADE); lc.lineCap = lc.lineJoin = 'round'; lc.strokeStyle = T.laser.c; // lines stay while the pen is down and a little after it, then fade. Writing on starts the time of all of them again, so that a word stays whole
+    for (const { pid, p: q, end } of laser) { if (!at(pid)) continue; lc.globalAlpha = end ? Math.min(1, 1 - (now - end - HOLD) / FADE) : 1; lc.lineWidth = 5 / V.z; lc.beginPath(); lc.moveTo(...q[0]); for (let i = 1; i < q.length - 1; i++) lc.quadraticCurveTo(...q[i], (q[i][0] + q[i + 1][0]) / 2, (q[i][1] + q[i + 1][1]) / 2); lc.lineTo(...q.at(-1)); lc.stroke(); }
     lc.globalAlpha = 1; liveNeed = laser.some(l => l.end);
   }
 }

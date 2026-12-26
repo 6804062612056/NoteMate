@@ -29,15 +29,16 @@ export const touchy = () => matchMedia('(pointer:coarse)').matches;
 let tt; export function toast(m) { let t = $('#toast'); if (!t) document.body.append(t = h('div', { id: 'toast', role: 'status' })); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2600); }
 let pop = null;
 export function closePop() { pop?.remove(); pop = null; }
+export const popKey = () => pop?.key; // which button of the bar the open panel belongs to. The bar is drawn anew often, so the button itself may be another one by now
 export function popover(at, ...kids) {
   const again = pop?.at === at; closePop(); if (again) return;
-  pop = h('div', { class: 'pop', role: 'dialog' }, kids); pop.at = at; document.body.append(pop);
+  pop = h('div', { class: 'pop', role: 'dialog' }, kids); pop.at = at; pop.key = at.dataset?.p; document.body.append(pop);
   const r = at.getBoundingClientRect(), b = pop.getBoundingClientRect(), side = document.documentElement.dataset.bar !== 'top' && at.closest('#rail');
   let x = side ? (S_right() ? r.left - b.width - 10 : r.right + 10) : at.closest('#rail') ? r.left + r.width / 2 - b.width / 2 : r.right - b.width, y = side ? r.top - 10 : r.bottom + 8;
   pop.style.left = Math.max(8, Math.min(innerWidth - b.width - 8, x)) + 'px'; pop.style.top = Math.max(8, Math.min(innerHeight - b.height - 8, y)) + 'px'; return pop;
 }
 const S_right = () => document.documentElement.dataset.bar === 'right';
-document.addEventListener('pointerdown', e => { if (pop && !pop.contains(e.target) && !pop.at.contains(e.target) && !e.target.closest('#keys')) closePop(); }, true);
+document.addEventListener('pointerdown', e => { if (pop && !pop.contains(e.target) && !pop.at.contains(e.target) && !(pop.key && e.target.closest('[data-p]')?.dataset.p === pop.key) && !e.target.closest('#keys')) closePop(); }, true);
 export const menu = (at, list) => popover(at, h('div', { class: 'menu' }, list.filter(Boolean).map(([ic, t, f, bad]) => h('button', { type: 'button', class: bad ? 'bad' : '', onclick: () => { closePop(); f(); } }, icon(ic, 20), t))));
 export function dialog(title, body, actions) {
   return new Promise(ok => {

@@ -80,6 +80,24 @@ function pieces(pts, size, thinning) {
   }
   return all;
 }
+// A highlight is one shape made of round-ended pieces that all turn the same way, so that no part of it can cancel another and leave a hole, as a wide canvas line does at sharp turns.
+// Marks of two points without ink: 2 come from the AI in older versions. They were placed for straight ends and keep them.
+function simple(l, tol) { // leaves out the points that a straight line passes anyway
+  const keep = new Uint8Array(l.length), todo = [[0, l.length - 1]]; keep[0] = keep[l.length - 1] = 1;
+  while (todo.length) { const [a, b] = todo.pop(), [ax, ay] = l[a], dx = l[b][0] - ax, dy = l[b][1] - ay, n = dx * dx + dy * dy; let far = tol, at = 0; for (let i = a + 1; i < b; i++) { const t = n ? Math.max(0, Math.min(1, ((l[i][0] - ax) * dx + (l[i][1] - ay) * dy) / n)) : 0, d = Math.hypot(ax + dx * t - l[i][0], ay + dy * t - l[i][1]); if (d > far) { far = d; at = i; } } if (at) { keep[at] = 1; todo.push([a, at], [at, b]); } }
+  return l.filter((_, i) => keep[i]);
+}
+export function fillMarker(c, s, live) {
+  if (s.ink !== 2 && s.p.length === 6) { c.lineWidth = s.w; c.lineCap = 'butt'; c.stroke(strokePath(s)); return; }
+  let path = !live && paths.get(s);
+  if (!path) {
+    path = new Path2D(); const l = simple(s.ink === 2 ? curve(s.p, live) : even(s.p, s.w), .12), r = s.w / 2, R = Math.PI / 2;
+    if (l.length < 2) path.arc(l[0][0], l[0][1], r, 0, R * 4);
+    for (let i = 1; i < l.length; i++) { const [ax, ay] = l[i - 1], [bx, by] = l[i], t = Math.atan2(by - ay, bx - ax); path.moveTo(ax + r * Math.cos(t + R), ay + r * Math.sin(t + R)); path.arc(ax, ay, r, t + R, t + R * 3); path.arc(bx, by, r, t - R, t + R); path.closePath(); }
+    if (!live) paths.set(s, path);
+  }
+  c.fill(path);
+}
 export function fillStroke(c, s, live) {
   if (s.ink !== 2) return c.fill(strokePath(s, live)); let l = !live && paths.get(s);
   if (!l) { const k = PENS[s.pen] || PENS.ball; l = pieces(curve(s.p, live), s.w * k.k, k.thinning); if (!live) paths.set(s, l); }
@@ -171,7 +189,7 @@ export function union(items) {
 export function drawItem(c, i, dark) {
   c.save(); c.lineJoin = c.lineCap = 'round';
   if (i.t === 'stroke') {
-    if (i.pen === 'marker') { c.globalAlpha = dark ? .45 : .5; if (!dark) c.globalCompositeOperation = 'multiply'; c.strokeStyle = i.c; c.lineWidth = i.w; c.lineCap = 'butt'; c.stroke(strokePath(i)); }
+    if (i.pen === 'marker') { c.globalAlpha = dark ? .45 : .5; if (!dark) c.globalCompositeOperation = 'multiply'; c.strokeStyle = c.fillStyle = i.c; fillMarker(c, i); }
     else { c.fillStyle = i.c; fillStroke(c, i); }
   } else if (i.t === 'shape') {
     c.strokeStyle = i.c; c.lineWidth = i.w; if (i.dash) c.setLineDash([i.w * 3, i.w * 2.5]);

@@ -34,12 +34,15 @@ function tex(s) {
 }
 const knows = w => SIGN[w] != null || NAME.has(w) || WRAP.has(w) || MARK[w] || DROP.has(w) || FRAC.has(w) || w === 'sqrt';
 const LOST = [[/\f(?=rac)/g, '\\f'], [/\x08(?=eta|ar\{|oxed)/g, '\\b'], [/\t(?=imes|heta|ext\{|an\b|o\b|frac|herefore|riangle)/g, '\\t'], [/\r(?=ight|ho\b)/g, '\\r'], [/\n(?=eq\b|abla\b)/g, '\\n']]; // "\frac" written into JSON with one backslash arrives as a control character
+// Some models write a line break as the two signs \ and n. One that no Latin letter or quote follows is surely that; then the others are too, unless they begin a sign such as \neq.
+const BREAK = /\\n(?![a-zA-Z"'`])/, breaks = s => BREAK.test(s) ? s.replace(/(?:\\r)?\\n(?!["'`])([a-zA-Z]*)/g, (m, w) => w && knows('n' + w) ? m : '\n' + w).replace(/\\t(?![a-zA-Z])/g, '  ') : s;
 export function plain(s) {
-  s = String(s ?? ''); if (!/[$\\^\f\x08\t\r]/.test(s)) return s; for (const [a, b] of LOST) s = s.replace(a, b);
+  s = String(s ?? ''); if (!/[$\\^\f\x08\t\r]/.test(s)) return s; s = breaks(s); for (const [a, b] of LOST) s = s.replace(a, b);
   const t = x => tex(x).replace(/ {3,}/g, '  ').trim();
   s = s.replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)/g, (_, a, b, c) => t(a ?? b ?? c));
   s = s.replace(/(?<![\\$\w])\$(?=[^\s$])([^$\n]*?[^\s$\\])\$(?!\d)/g, (_, a) => t(a)); // "$5 and $6" is money: a closing sign never follows a space
   s = s.replace(/\\([a-zA-Z]+)(?:\[[^\]\n]*\])?(?:\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*(?:[_^](?:\{[^{}]*\}|\w))*/g, (m, w) => knows(w) ? tex(m) : m);
+  s = s.replace(/(?<![a-zA-Z])e\^([-−]?\d*[a-z])(?![a-zA-Z(])/g, (m, a) => small(a, SUP, '^').replace(/^(?!\^)/, 'e').replace(/^\^/, 'e^')); // e^4x means e to the 4x
   return s.replace(/\^°/g, '°').replace(/(?<=[\p{L}\p{N})\]])\^(\{[^{}\n]*\}|[-−]?\d+|[a-zA-Z](?![a-zA-Z]))/gu, (m, a) => small(a.replace(/^\{|\}$/g, ''), SUP, '^'));
 }
 export const plainChat = s => s.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((x, i) => i % 2 ? x : plain(x)).join('');

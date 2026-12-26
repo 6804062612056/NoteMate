@@ -14,7 +14,8 @@ import { guard, closed } from './gate.js';
 import * as D from './study.js';
 import * as Keys from './keys.js';
 import * as Shot from './preview.js';
-import { $, h, icon, btn, toast, menu, popover, closePop, dialog, askText, pick, line, group } from './ui.js';
+import { NEWS } from './news.js';
+import { $, h, icon, btn, toast, menu, popover, popKey, closePop, dialog, askText, pick, line, group } from './ui.js';
 
 const go = (n, i) => run(n, i, { progress: (a, b) => toast(`กำลังทำหน้า ${a} จาก ${b}`) }).catch(e => { if (e?.code === 'declined' || e?.name === 'AbortError') return; console.error(e); toast(/^[\x00-\x7f]*$/.test(e.message || '') ? 'ทำไม่สำเร็จ ลองอีกครั้ง' : e.message); });
 const imp = async folder => { const f = await pick('application/pdf,image/*,.json,application/json,.notemate,application/octet-stream', true); if (!f.length) return; toast('กำลังนำเข้า…'); try { await importFiles(f, { folder, progress: (a, b) => toast(`กำลังนำเข้าหน้า ${a} จาก ${b}`) }); toast('นำเข้าแล้ว'); } catch (e) { console.error(e); toast('นำเข้าไม่สำเร็จ: ' + e.message); } };
@@ -128,6 +129,7 @@ async function prefs(first) {
       group('หน้าและแป้นพิมพ์', one('เลื่อนหน้า', null, pickOne('scroll', [['vertical', 'ขึ้นลง'], ['horizontal', 'ซ้ายขวา']])), one('แป้นพิมพ์', 'เลือกในแอปเมื่อแป้นพิมพ์ของ iPad ไม่ขึ้น', pickOne('keys', [['ipad', 'ของ iPad'], ['app', 'ในแอป']], Keys.active() ? 'app' : 'ipad')))]],
     look: ['shape', 'หน้าตา', () => [group(null, wide('สีของแอป', null, pickOne('theme', [['auto', 'ตามเครื่อง'], ['light', 'สว่าง'], ['dark', 'มืด']], undefined, scene(Shot.themeShot))), wide('แถบเครื่องมือ', null, pickOne('bar', [['top', 'บน'], ['left', 'ซ้าย'], ['right', 'ขวา']], undefined, scene(v => Shot.barShot(v, shade())))))]],
     data: ['down', 'ข้อมูล', () => [group(null, one('ที่เก็บสมุด', saving.where || 'หน้านี้เท่านั้น'), one('สำรองทุกเล่ม', 'ได้ไฟล์เดียวที่นำกลับเข้ามาได้ ไม่มี API key อยู่ในไฟล์', h('button', { type: 'button', class: 'sec', onclick: () => go('export', { format: 'backup', all: true }) }, 'บันทึกไฟล์')), one('รุ่นของแอป', VERSION, versionRow()))]],
+    news: ['star', 'มีอะไรใหม่', () => NEWS.map((x, i) => h('details', { class: 'news', open: !i }, h('summary', null, h('b', null, 'รุ่น ' + x.v), h('small', null, new Date(x.d + 'T12:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }))), [['add', 'ใหม่'], ['fix', 'แก้บั๊ก']].map(([k, t]) => x[k] && [h('h4', { class: k }, t), h('ul', null, x[k].map(s => h('li', null, s)))])))],
   };
   if (typeof first === 'string') tab = first; if (!parts[tab]) tab = 'write'; const pane = h('div', { class: 'pane' }), nav = h('nav', { 'aria-label': 'หมวดการตั้งค่า' });
   const draw = () => { nav.replaceChildren(...Object.entries(parts).map(([k, [ic, t]]) => h('button', { type: 'button', class: 'nav', 'data-k': k, 'aria-current': k === tab ? 'true' : null, onclick: () => { tab = k; draw(); } }, icon(ic, 22), h('span', null, t)))); pane.replaceChildren(h('h3', { class: 'top' }, parts[tab][1]), ...parts[tab][2]()); pane.scrollTop = 0; };
@@ -138,11 +140,14 @@ async function prefs(first) {
 // ---------- editor chrome ----------
 const order = ['hand', 'pen', 'marker', 'eraser', 'lasso', 'shape', 'ask', 'text', 'note', 'tape', 'laser'];
 function drawRail() {
-  const T = E.T, n = T.tool, t = T[n], W = E.sizesOf(n), big = W && E.WIDTHS[E.kindOf(n)][2], look = n === 'text' ? 'letter' : n === 'eraser' ? 'round' : '';
-  $('#rail').replaceChildren(h('div', { class: 'tools' }, order.map(n => n === 'pen' ? T.pen : n).map(n => btn(n, E.TOOLS[n], () => { const again = T.tool === n; go('set_tool', { tool: n }); if (again) options($(`#rail [data-t=${n}]`), n); }, { 'aria-pressed': String(T.tool === n), 'data-t': n })), btn('img', 'แทรกรูป', async () => { const [f] = await pick('image/*'); if (f) E.insertImage(f).catch(e => toast(e.message)); }), btn('elems', 'ชิ้นส่วน', e => D.shelf(e.currentTarget, go))),
-    (t.c && n !== 'laser') || t.bg || W ? h('div', { class: 'quick' }, W ? W.l.map((w, i) => h('button', { type: 'button', class: 'wd ' + look, 'data-i': i, 'aria-label': 'ขนาด ' + w, title: W.i === i ? 'แตะเพื่อปรับขนาด' : 'ขนาด ' + w, 'aria-pressed': String(W.i === i), onclick: e => W.i === i ? sizePanel(e.currentTarget, n, i) : E.resize(n, i, w) }, h('i', { style: `--w:${Math.max(1.5, Math.min(look ? 24 : 14, w / big * (look ? 20 : 8)))}px` }, look === 'letter' ? 'ก' : ''))) : null,
-      (t.c && n !== 'laser') || t.bg ? [barColors(n).map(c => dot(c, n)), btn('plus', 'เพิ่มสีบนแถบ', e => colors(e.currentTarget, n, true), { class: 'dot more' })] : null) : '');
+  // Sizes and colours are always there. A tool without its own shows those of the pen or marker used last, and tapping one takes that pen in hand.
+  const T = E.T, now = T.tool, n = E.sizesOf(now) ? now : T.last, ink = now !== 'laser' && (T[now].c || T[now].bg) ? now : T.last, W = E.sizesOf(n), big = E.WIDTHS[E.kindOf(n)][2], look = n === 'text' ? 'letter' : n === 'eraser' ? 'round' : '', mine = n === now;
+  $('#rail').replaceChildren(h('div', { class: 'tools' }, order.map(n => n === 'pen' ? T.pen : n).map(n => btn(n, E.TOOLS[n], e => T.tool === n ? toggle(e, at => options(at, n)) : go('set_tool', { tool: n }), { 'aria-pressed': String(T.tool === n), 'data-t': n, 'data-p': 'tool-' + n })), btn('img', 'แทรกรูป', async () => { const [f] = await pick('image/*'); if (f) E.insertImage(f).catch(e => toast(e.message)); }), btn('elems', 'ชิ้นส่วน', e => D.shelf(e.currentTarget, go))),
+    h('div', { class: 'quick' }, W.l.map((w, i) => h('button', { type: 'button', class: 'wd ' + look, 'data-i': i, 'aria-label': 'ขนาด ' + w, title: mine && W.i === i ? 'แตะเพื่อปรับขนาด' : 'ขนาด ' + w, 'aria-pressed': String(mine && W.i === i), 'data-p': mine && W.i === i ? 'size' : null, onclick: e => mine && W.i === i ? toggle(e, at => sizePanel(at, n, i)) : (E.resize(n, i, w), mine || go('set_tool', { tool: n })) }, h('i', { style: `--w:${Math.max(1.5, Math.min(look ? 24 : 14, w / big * (look ? 20 : 8)))}px` }, look === 'letter' ? 'ก' : ''))),
+      barColors(ink).map(c => dot(c, ink)), btn('plus', 'เพิ่มสีบนแถบ', e => toggle(e, at => colors(at, ink, true)), { class: 'dot more', 'data-p': 'plus' })));
 }
+// Tapping the same button again closes what it opened.
+const toggle = (e, open) => { const at = e.currentTarget, same = popKey() === at.dataset.p; closePop(); if (!same) open(at); };
 // The three sizes on the bar belong to the bar. Tapping the one in use changes it.
 function sizePanel(at, n, i) {
   const [a, , b] = E.WIDTHS[E.kindOf(n)], pen = E.kindOf(n) === 'pen', say = h('output', null, String(E.T[n].w)), now = h('i', { class: 'line', style: `--w:${Math.min(40, E.T[n].w)}px` });
@@ -157,7 +162,7 @@ function colors(at, n, add) { // choosing in the panel changes the colour in use
     pick: c => { const l = E.colorsOf(kind); if (!l.includes(c) && (!old || l.includes(old))) saveSettings({ [key]: old ? l.map(x => x === old ? c : x) : [...l, c] }); old = c; go('set_tool', { tool: n, color: c }); },
     drop: !add && E.colorsOf(kind).includes(old) && E.colorsOf(kind).length > 1 ? () => { const l = E.colorsOf(kind).filter(x => x !== old); closePop(); saveSettings({ [key]: l }); go('set_tool', { tool: n, color: l[0] }); } : null });
 }
-const dot = (c, n) => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': 'สี ' + c, 'aria-pressed': String(colorNow(n) === c), onclick: e => colorNow(n) === c ? colors(e.currentTarget, n) : go('set_tool', { tool: n, color: c }) });
+const dot = (c, n) => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': 'สี ' + c, 'aria-pressed': String(E.T.tool === n && colorNow(n) === c), 'data-p': E.T.tool === n && colorNow(n) === c ? 'color' : null, onclick: e => E.T.tool === n && colorNow(n) === c ? toggle(e, at => colors(at, n)) : go('set_tool', { tool: n, color: c }) });
 // The pens share one button on the bar. Tapping it again shows them, each with a line in its own ink and colour.
 function pens(at, now) {
   popover(at, h('div', { class: 'optsbox pens' }, h('b', null, 'เครื่องมือเขียน'), E.PENS.map(n => h('button', { type: 'button', 'aria-pressed': String(n === now), onclick: () => { closePop(); go('set_tool', { tool: n }); } }, icon(n, 26), h('span', null, E.TOOLS[n]), penLine(n)))));
@@ -169,7 +174,7 @@ function penLine(n) {
 function options(at, n) {
   const t = E.T[n], set = (k, v) => { E.setTool(n, { [k]: v }); closePop(); options($(`#rail [data-t=${n}]`), n); }, seg = (k, l) => h('div', { class: 'seg' }, l.map(([v, x]) => h('button', { type: 'button', 'aria-pressed': String(t[k] === v), onclick: () => set(k, v) }, x)));
   const pics = (l, on, f) => h('div', { class: 'seg pics' }, l.map(([v, x, ic]) => h('button', { type: 'button', title: x, 'aria-label': x, 'aria-pressed': String(on(v)), onclick: () => f(v) }, icon(ic || v, 28))));
-  if (['hand', 'lasso', 'laser'].includes(n)) return; if (E.kindOf(n) === 'pen') return pens(at, n); if (['marker', 'note', 'tape'].includes(n)) return colors(at, n);
+  if (['hand', 'lasso', 'laser', 'marker'].includes(n)) return; if (E.kindOf(n) === 'pen') return pens(at, n); if (['note', 'tape'].includes(n)) return colors(at, n);
   if (n === 'ask') return popover(at, h('div', { class: 'optsbox' }, h('b', null, 'วงถาม AI'), seg('auto', [[false, 'แนบรูป รอพิมพ์แล้วกดส่ง'], [true, 'วงแล้วส่งเลย']]), h('small', null, 'วงรอบโจทย์หรือรูป ส่วนที่วงจะไปเป็นรูปแนบในช่องข้อความของ AI และไม่มีเส้นติดบนหน้า')));
   popover(at, h('div', { class: 'optsbox' }, h('b', null, E.TOOLS[n]),
     n === 'shape' ? [pics([['rect', 'สี่เหลี่ยม'], ['ellipse', 'วงรี'], ['triangle', 'สามเหลี่ยม'], ['line', 'เส้น'], ['arrow', 'ลูกศร']], v => t.k === v, v => set('k', v)), h('div', { class: 'pair' }, pics([[false, 'เส้นทึบ', 'solid'], [true, 'เส้นประ', 'dashed']], v => !!t.dash === v, v => set('dash', v)), pics([[null, 'ไม่เติมสี', 'hollow'], [t.c + '33', 'เติมสี', 'filled']], v => !!t.fill === !!v, v => set('fill', v))), h('small', null, 'เคล็ดลับ: วาดด้วยปากกาแล้วค้างไว้ เส้นจะกลายเป็นรูปทรง')] : null,
@@ -212,6 +217,7 @@ async function start() {
   let st; $('#find').oninput = e => { query = e.target.value.trim(); hits = null; drawLibrary(); clearTimeout(st); const q = query; if (q) st = setTimeout(async () => { const r = await go('search', { query: q }); if (q === query) { hits = r?.results || []; drawLibrary(); } }, 350); };
   const act = { back: () => library(), 'tab-add': () => library(), search: e => findIn(e.currentTarget), undo: () => go('undo'), redo: () => go('redo'), add: e => addMenu(e.currentTarget), mark: () => go('update_page', { bookmark: !E.curPage().mark }), more: e => moreMenu(e.currentTarget), list: () => togglePages(), zoom: () => go('set_zoom', { zoom: 0 }), prev: () => go('go_to_page', { page: Math.max(1, app.page) }), next: () => go('go_to_page', { page: app.page + 2 }) };
   for (const k in act) $('#' + k).onclick = act[k]; for (const b of document.querySelectorAll('.ask-claude')) b.onclick = () => AI.toggle();
+  try { const was = localStorage.cn_seen; localStorage.cn_seen = VERSION; if (was !== VERSION && (was || localStorage.cn_tools)) setTimeout(() => toast(`อัปเดตเป็นรุ่น ${VERSION} แล้ว ดู "มีอะไรใหม่" ได้ในตั้งค่า`), 1500); } catch { }
   ext.version = VERSION; ext.update = async () => { if (swap) return true; if (!seek) throw new Error('Updates cannot be checked here'); return !!await seek(); };
   ext.sort = by => { if (by) { sort = by; $('#sort').value = by; if (app.view === 'library') drawLibrary(); } return sort; };
   ext.panel = (panel, t, open) => { if (panel === 'pages') togglePages(open); else if (panel === 'chat') { if (app.view !== 'editor') throw new Error('The chat panel is only beside an open notebook'); AI.toggle(open); } else if (!document.querySelector('dialog')) prefs({ account: 'me', ai: 'ai', writing: 'write', look: 'look', data: 'data' }[t] || 'write'); };
@@ -235,7 +241,7 @@ addEventListener('keydown', e => {
   else if (!m) { const t = { p: E.T.last, h: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', v: 'hand', q: 'ask' }[k]; if (t) go('set_tool', { tool: t }); }
 });
 addEventListener('beforeunload', () => { flush(); });
-const VERSION = '13.23'; // the version that is running, shown in the settings. The same number as V in sw.js
+const VERSION = NEWS[0].v; // the version that is running, shown in the settings. V in sw.js must be the same number
 let swap = null, seek = null; // swap: opens the new version that is ready. seek: asks the site for one
 function versionRow() {
   const b = h('button', { type: 'button', class: 'sec', onclick: async () => {
