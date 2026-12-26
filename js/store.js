@@ -111,6 +111,7 @@ async function idbBackend(me = null) {
       }); Sync.soon();
     },
     putAsset: async (b, id = uid('as')) => { const buf = await b.arrayBuffer(); await many(['assets', 'outbox'], async set => { set('assets', id, { type: b.type, buf, ...(b.name && { name: b.name }) }); if (me) set('outbox', 'asset:' + id, { id: 'asset:' + id, kind: 'assets', n: 1 }); }); Sync.soon(); return id; },
+    resend: ids => me && many(['assets', 'outbox'], async (set, get) => { for (const id of ids) if (!await get('outbox', 'asset:' + id) && await get('assets', id)) set('outbox', 'asset:' + id, { id: 'asset:' + id, kind: 'assets', n: 1 }); }),
     getAsset: async id => { const b = await self.asset(id); if (b || !me) return b; const got = await Sync.download(id), buf = await got.arrayBuffer(); await q('assets', 'readwrite', s => s.put({ type: got.type, buf, ...(got.name && { name: got.name }) }, id)); return got; },
     // what js/sync.js needs
     asset: async id => { const r = await q('assets', 'readonly', s => s.get(id)); return r && (r.name ? new File([r.buf], r.name, { type: r.type }) : new Blob([r.buf], { type: r.type })); },
@@ -231,6 +232,7 @@ export function ensure(nb) {
 }
 export const markLoaded = nb => loaded.set(nb, Promise.resolve());
 export const putAsset = b => backend.putAsset(b);
+export const resend = async ids => { await backend.resend?.(ids); }; // files that are here but not in Drive go there again
 export const getAsset = id => backend.getAsset(id);
 // The account's file store takes data files but no audio type, so a recording is kept there as JSON.
 export const asData = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(b); });

@@ -60,7 +60,9 @@ const EXT = { 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.pn
 export async function putAsset(id, blob) {
   const type = (blob.type || 'application/octet-stream').split(';')[0], go = async () => send(null, { name: blob.name ? tidy(blob.name) : id + (EXT[type] || ''), mimeType: type, parents: [await attached()], appProperties: { nmAsset: id } }, blob.type ? blob : new Blob([blob], { type }));
   if ((await list({ nmAsset: id }, 'id')).length) return; // it got there, only the answer was lost
-  try { await go(); } catch (e) { if (e.code !== 'gone') throw e; folders = {}; await go(); } // the folder was thrown away in Drive
+  // Drive takes a file for a folder that is in its trash without a word, and the file is then in the trash too. So the folder is looked at first, and the answer afterwards.
+  const at = folders.files && await attached(); if (at && await call(`${API}/${at}?fields=id,trashed`).then(r => r.json()).then(f => f.trashed, e => { if (e.code !== 'gone') throw e; return true; })) folders = {};
+  for (let again = 0; ; again++) try { if (!(await go()).trashed) return; if (again) throw fail('error', 'the folder is in the trash'); folders = {}; } catch (e) { if (e.code !== 'gone' || again) throw e; folders = {}; }
 }
 export async function getAsset(id) { const [f] = await list({ nmAsset: id }); return f ? (await call(`${API}/${f.id}?alt=media`)).blob() : null; }
 
@@ -84,7 +86,7 @@ export function now(asked) {
   return running = (navigator.locks ? navigator.locks.request('nm-drive', { ifAvailable: true }, l => l && job()) : job()).then(() => status.state).finally(() => { running = null; if (on() && pass() && Object.keys(mine().todo).length) plan(['wait', 'busy'].includes(status.state) ? QUIET : slow); });
 }
 async function round(asked) {
-  const from = Date.now(), still = () => { if (!asked && last > from) throw fail('paused'); }; say('busy'); await hooks.before(); await thrown(); let bad = null;
+  const from = Date.now(), still = () => { if (!asked && last > from) throw fail('paused'); }; say('busy'); await hooks.before(); await mend(await thrown()); let bad = null;
   for (const [nb, n] of Object.entries(mine()?.todo || {})) {
     still(); if (!asked && next.get(nb) > Date.now() && hooks.state(nb) === 'live') continue;
     try { await save(nb, still); } catch (e) { if (['paused', 'expired', 'scope', 'noapi', 'quota', 'offline'].includes(e.code)) throw e; bad = e; continue; }
@@ -102,6 +104,15 @@ async function thrown() {
   if (root) for (const [nb, id] of Object.entries(was.dirs)) if (!live.has(nb) && !lost.has(nb) && !all.has(id) && hooks.name(nb) != null) try { seen.dirs[nb] = id; await call(`${API}/${id}?fields=id`); } catch (e) { if (e.code !== 'gone') throw e; lost.set(nb, [id]); }
   for (const f of l) if (!f.trashed && f.appProperties.nmBook) seen.dirs[f.appProperties.nmBook] = f.id;
   if (lost.size) hooks.lost(lost); keep(o => { o.seen = seen; });
+  return l.filter(f => !f.trashed && f.appProperties.nmKind === 'files').map(f => f.id);
+}
+// Sends pictures and PDFs again that a notebook needs, that are not in Drive, and that this device still has. Every notebook is looked at once, then whenever it
+// changed, and all of them again when the folder is another one than before, because the old one was thrown away.
+async function mend(dirs) {
+  const key = dirs.sort().join(), was = mine()?.whole, done = was?.key === key ? was.done : {}, todo = mine()?.todo || {}, books = hooks.books().filter(b => !done[b] || todo[b]); if (!books.length) return;
+  const have = new Set(dirs.length ? (await find(`(${dirs.map(d => `'${d}' in parents`).join(' or ')}) and trashed = false`, 'id,appProperties')).map(f => f.appProperties?.nmAsset) : []);
+  for (const b of books) { const need = await hooks.files(b); if (!need) continue; const gone = need.filter(id => !have.has(id)); if (gone.length) await hooks.resend(gone); done[b] = 1; }
+  keep(o => { o.whole = { key, done }; });
 }
 const digest = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join('');
 async function save(nb, still) {

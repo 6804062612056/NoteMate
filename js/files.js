@@ -45,6 +45,7 @@ const unb64 = s => { const k = s.indexOf(','), m = s.slice(0, k), d = s.slice(k 
 // Pictures, PDFs and recordings that notebooks need, by id.
 const filesOf = (n, out) => { for (const id of n.pages) { const p = S.pages.get(id); if (!p) return false; for (const a of [p.bg, ...p.items.map(i => i.src)]) if (a) out.add(fileOf(a)); } for (const r of S.recs.values()) if (r.nb === n.id && r.src) out.add(r.src); return true; };
 export const filesIn = n => { const out = new Set(); filesOf(n, out); return [...out]; };
+export const filesOfBook = async id => { const n = S.notebooks.get(id), out = new Set(); if (!n) return null; await ensure(id); return filesOf(n, out) ? [...out] : null; };
 export async function usedFiles() { // null when a page is missing here, so that nothing is taken for unused by mistake
   const out = new Set(); for (const n of [...S.notebooks.values()]) { await ensure(n.id); if (!filesOf(n, out)) return null; }
   for (const e of S.elems.values()) for (const i of e.items) if (i.src) out.add(fileOf(i.src)); return out;
