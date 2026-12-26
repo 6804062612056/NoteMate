@@ -40,9 +40,51 @@ function outlineOf(pts, size, thinning) {
   if (l[1]) l[0].vector = l[1].vector;
   return getStrokeOutlinePoints(l, { size: size * FINE, thinning, smoothing: .2, simulatePressure: false, last: true }).map(([x, y]) => [x / FINE, y / FINE]);
 }
+// ---- strokes with ink: 2. They were evened out while they were written (steady), so here they are only drawn, and what is drawn is never taken back.
+// Takes the shaking out of the hand as the points come in, looking only at what came before. Slow writing is steadied more, and so is writing up close. The ink stays a few pixels behind at most.
+export function steady(f, x, y, t, z) {
+  const dt = Math.max(.002, Math.min(.05, (t - f.t) / 1000 || 0)), g = 1 - Math.exp(-dt / .04); f.vx += ((x - f.rx) * z / dt - f.vx) * g; f.vy += ((y - f.ry) * z / dt - f.vy) * g; f.v = Math.hypot(f.vx, f.vy);
+  const k = 1 - Math.exp(-6.28 * (1.2 + .12 / (1 + .4 * Math.max(0, z - 1)) * f.v) * dt); f.x += (x - f.x) * k; f.y += (y - f.y) * k; f.rx = x; f.ry = y; f.t = t; return f;
+}
+export const gap = z => Math.max(.15, Math.min(.7, 2 / z)); // how far apart the points of such a stroke are
+// A curve through the middles between the points. While writing it ends at the last middle, because the rest depends on the next point.
+function curve(p, live) {
+  const at = i => [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]], mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], n = p.length / 3, out = [at(0)]; if (n < 2) return out;
+  let m = mid(at(0), at(1)); out.push(m);
+  for (let i = 1; i < n - 1; i++) {
+    const c = at(i), e = mid(c, at(i + 1)), parts = Math.max(1, Math.min(24, Math.ceil(Math.sqrt(Math.hypot(m[0] - 2 * c[0] + e[0], m[1] - 2 * c[1] + e[1]) / 4 / .012))));
+    for (let j = 1; j <= parts; j++) { const u = j / parts, w = 1 - u; out.push([0, 1, 2].map(k => w * w * m[k] + 2 * u * w * c[k] + u * u * e[k])); }
+    m = e;
+  }
+  if (!live) out.push(at(n - 1)); return out;
+}
+// The line is the sum of round-ended pieces, each as wide as the pressure there, so a new piece only ever adds ink. Pieces that lie on one line are drawn as one.
+// They come in several paths, because one path with very many pieces is slow to fill.
+function pieces(pts, size, thinning) {
+  let path = new Path2D(), n = 0; const all = [path], l = pts.map(([x, y, q]) => [x, y, Math.max(.05, size * (.5 - thinning * (.5 - q)))]), TURN = Math.PI * 2;
+  const one = (a, b) => {
+    if (n++ === 40) { path = new Path2D(); all.push(path); n = 1; }
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]), big = a[2] > b[2] ? a : b;
+    if (d <= Math.abs(a[2] - b[2]) + 1e-6) { path.moveTo(big[0] + big[2], big[1]); path.arc(big[0], big[1], big[2], 0, TURN); return; }
+    const t = Math.atan2(b[1] - a[1], b[0] - a[0]), s = Math.acos((a[2] - b[2]) / d); // s: where the straight edges touch the two circles
+    path.moveTo(a[0] + a[2] * Math.cos(t + s), a[1] + a[2] * Math.sin(t + s)); path.arc(a[0], a[1], a[2], t + s, t - s + TURN); path.arc(b[0], b[1], b[2], t - s, t + s); path.closePath();
+  };
+  if (l.length < 2) { one(l[0], l[0]); return all; }
+  let a = 0; for (let i = 1; i < l.length; i++) {
+    const c = l[i + 1]; let flat = !!c && i - a < 12;
+    if (flat) { const A = l[a], ux = c[0] - A[0], uy = c[1] - A[1], uu = ux * ux + uy * uy; for (let j = a + 1; flat && j <= i; j++) { const f = uu ? ((l[j][0] - A[0]) * ux + (l[j][1] - A[1]) * uy) / uu : -1; flat = f >= 0 && f <= 1 && Math.hypot(A[0] + ux * f - l[j][0], A[1] + uy * f - l[j][1]) < .01 && Math.abs(A[2] + (c[2] - A[2]) * f - l[j][2]) < .01; } }
+    if (!flat) { one(l[a], l[i]); a = i; }
+  }
+  return all;
+}
+export function fillStroke(c, s, live) {
+  if (s.ink !== 2) return c.fill(strokePath(s, live)); let l = !live && paths.get(s);
+  if (!l) { const k = PENS[s.pen] || PENS.ball; l = pieces(curve(s.p, live), s.w * k.k, k.thinning); if (!live) paths.set(s, l); }
+  for (const p of l) c.fill(p);
+}
 export function strokePath(s, live) {
   if (!live && paths.has(s)) return paths.get(s);
-  const path = new Path2D(), pts = even(s.p, s.w), p = s.pen === 'marker' ? pts.flat() : null;
+  const path = new Path2D(), pts = s.ink === 2 ? curve(s.p, live) : even(s.p, s.w), p = s.pen === 'marker' ? pts.flat() : null;
   if (s.pen === 'marker') {
     path.moveTo(p[0], p[1]);
     if (p.length < 6) path.lineTo(p[0] + .5, p[1]);
@@ -56,12 +98,7 @@ export function strokePath(s, live) {
   if (!live) paths.set(s, path);
   return path;
 }
-export const two = v => Math.round(v * 100) / 100, NEAR = .7;
-export function thin(p, d = NEAR) {
-  const o = p.slice(0, 3);
-  for (let i = 3; i < p.length; i += 3) if (i >= p.length - 3 || Math.hypot(p[i] - o.at(-3), p[i + 1] - o.at(-2)) > d) o.push(p[i], p[i + 1], p[i + 2]);
-  return o.map(two);
-}
+export const two = v => Math.round(v * 100) / 100;
 
 // ---------- text ----------
 const mctx = document.createElement('canvas').getContext('2d');
@@ -128,7 +165,7 @@ export function drawItem(c, i, dark) {
   c.save(); c.lineJoin = c.lineCap = 'round';
   if (i.t === 'stroke') {
     if (i.pen === 'marker') { c.globalAlpha = dark ? .45 : .5; if (!dark) c.globalCompositeOperation = 'multiply'; c.strokeStyle = i.c; c.lineWidth = i.w; c.lineCap = 'butt'; c.stroke(strokePath(i)); }
-    else { c.fillStyle = i.c; c.fill(strokePath(i)); }
+    else { c.fillStyle = i.c; fillStroke(c, i); }
   } else if (i.t === 'shape') {
     c.strokeStyle = i.c; c.lineWidth = i.w; if (i.dash) c.setLineDash([i.w * 3, i.w * 2.5]);
     c.beginPath(); const pts = outline(i); pts.forEach((p, k) => k ? c.lineTo(...p) : c.moveTo(...p));

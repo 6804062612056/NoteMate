@@ -48,9 +48,10 @@ export const canUndo = () => past.length > 0;
 export const canRedo = () => future.length > 0;
 
 // ---------- stroke packing ----------
-const pack = p => { let a = 0, b = 0, out = []; for (let i = 0; i < p.length; i += 3) { const x = Math.round(p[i] * 10), y = Math.round(p[i + 1] * 10); out.push(x - a, y - b, Math.round(p[i + 2] * 100)); a = x; b = y; } return out.join(' '); };
-const unpack = s => { const n = s.split(' ').map(Number); let a = 0, b = 0; for (let i = 0; i < n.length; i += 3) { a += n[i]; b += n[i + 1]; n[i] = a / 10; n[i + 1] = b / 10; n[i + 2] /= 100; } return n; };
-export const packPage = p => JSON.stringify({ ...p, items: p.items.map(i => i.t === 'stroke' ? { ...i, p: pack(i.p) } : i) });
+// Tenths of a unit. Strokes with ink: 2 keep hundredths, written as decimals, which every version can read.
+const pack = (p, fine) => { const m = fine ? 100 : 10, d = m / 10; let a = 0, b = 0, out = []; for (let i = 0; i < p.length; i += 3) { const x = Math.round(p[i] * m), y = Math.round(p[i + 1] * m); out.push((x - a) / d, (y - b) / d, Math.round(p[i + 2] * 100)); a = x; b = y; } return out.join(' '); };
+const unpack = s => { const n = s.split(' ').map(Number); let a = 0, b = 0; for (let i = 0; i < n.length; i += 3) { a += n[i]; b += n[i + 1]; n[i] = Math.round(a * 10) / 100; n[i + 1] = Math.round(b * 10) / 100; n[i + 2] /= 100; } return n; };
+export const packPage = p => JSON.stringify({ ...p, items: p.items.map(i => i.t === 'stroke' ? { ...i, p: pack(i.p, i.ink === 2) } : i) });
 const unpackObj = p => ({ ...p, items: p.items.map(i => typeof i.p === 'string' ? { ...i, p: unpack(i.p) } : i) });
 export const unpackPage = s => unpackObj(JSON.parse(s));
 

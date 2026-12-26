@@ -119,7 +119,7 @@ function paint() {
 function paintLive() {
   lc.setTransform(1, 0, 0, 1, 0, 0); lc.clearRect(0, 0, live.width, live.height);
   const at = pid => { const i = nbOf()?.pages.indexOf(pid), p = S.pages.get(pid); if (!p || i < 0) return null; toPage(lc, p, i); return p; };
-  if (act?.item) { const p = at(act.pid); if (p) { lc.save(); lc.beginPath(); lc.rect(0, 0, p.w, p.h); lc.clip(); const it = act.item; if (it.t === 'stroke') { lc.fillStyle = lc.strokeStyle = it.c; if (it.pen === 'marker') { lc.globalAlpha = .5; lc.lineWidth = it.w; lc.lineJoin = 'round'; lc.stroke(K.strokePath(it, true)); } else lc.fill(K.strokePath(it, true)); } else K.drawItem(lc, it, false); lc.restore(); } }
+  if (act?.item) { const p = at(act.pid); if (p) { lc.save(); lc.beginPath(); lc.rect(0, 0, p.w, p.h); lc.clip(); const it = act.item; if (it.t === 'stroke') { lc.fillStyle = lc.strokeStyle = it.c; if (it.pen === 'marker') { lc.globalAlpha = .5; lc.lineWidth = it.w; lc.lineJoin = 'round'; lc.stroke(K.strokePath(it, true)); } else K.fillStroke(lc, it, true); } else K.drawItem(lc, it, false); lc.restore(); } }
   if (act?.lasso) { at(act.pid); const q = T.tool === 'ask'; lc.strokeStyle = q ? '#e0312f' : '#2447f9'; lc.lineWidth = (q ? 3.5 : 2) / V.z; lc.lineCap = lc.lineJoin = 'round'; if (!q) lc.setLineDash([7 / V.z, 5 / V.z]); lc.beginPath(); act.lasso.forEach((q, i) => i ? lc.lineTo(...q) : lc.moveTo(...q)); lc.stroke(); lc.fillStyle = 'rgba(36,71,249,.07)'; lc.fill(); lc.setLineDash([]); }
   if (sel) {
     const p = at(sel.pid); if (p) {
@@ -255,7 +255,7 @@ function begin(e, q) {
     if (hd || (s.x > b.x - 8 && s.y > b.y - 8 && s.x < b.x + b.w + 8 && s.y < b.y + b.h + 8)) { act = { ...act, pid: sel.pid, grab: hd?.k || 'move', b, sx: s.x, sy: s.y }; xf = {}; redraw(); placeBar(); return; }
   }
   if (x < 0 || y < 0 || x > p.w || y > p.h) { act = null; if (T.tool === 'lasso') select(null); panAt = { ...q, t: performance.now(), sx: q.x, sy: q.y, from: app.page }; return; }
-  if (['ball', 'fountain', 'brush', 'marker'].includes(T.tool)) { act.item = { t: 'stroke', pen: T.tool, c: o.c, w: o.w, p: [x, y, press(e) ?? .5].map(K.two) }; holdTimer(); }
+  if (['ball', 'fountain', 'brush', 'marker'].includes(T.tool)) { act.f = { x, y, rx: x, ry: y, v: 0, vx: 0, vy: 0, t: e.timeStamp }; act.item = { t: 'stroke', ink: 2, pen: T.tool, c: o.c, w: o.w, p: [x, y, press(e) ?? .5].map(K.two) }; holdTimer(); }
   else if (T.tool === 'shape') act.item = { t: 'shape', k: o.k === 'triangle' || o.k === 'rect' ? 'poly' : o.k, c: o.c, w: o.w, fill: o.fill, dash: o.dash, p: [x, y, x, y] };
   else if (T.tool === 'tape') act.item = { t: 'tape', c: o.c, w: o.w, p: [x, y, x + 1, y] };
   else if (T.tool === 'eraser') { act.cut = new Set(); act.extra = new Map(); erase(x, y); }
@@ -284,10 +284,9 @@ function drag(e, q, shift) {
     else { let r = Math.atan2(y - cy, x - cx) + Math.PI / 2; const s = Math.PI / 12, n = Math.round(r / s) * s; if (Math.abs(r - n) < .05) r = n; xf = { a: r, ox: cx, oy: cy }; }
   } else if (a.item?.t === 'stroke') {
     const p = a.item.p, n = p.length; if (a.snapped) return;
-    const d = Math.hypot(x - p[n - 3], y - p[n - 2]); if (d < .1) return;
-    let pr = press(e); if (pr == null) { const v = Math.min(1, d * V.z / 26); pr = p[n - 1] * .75 + (.75 - v * .5) * .25; }
-    if (n > 3 && Math.hypot(p[n - 3] - p[n - 6], p[n - 2] - p[n - 5]) <= K.NEAR) p.length = n - 3; // the tip was too close to the point before it: it moves on. So lifting the pen leaves the line just as it was drawn
-    p.push(K.two(x), K.two(y), K.two(pr)); if (Math.hypot(q.x - a.hx, q.y - a.hy) > 5 || a.hx == null) { a.hx = q.x; a.hy = q.y; holdTimer(); }
+    const f = K.steady(a.f, x, y, e.timeStamp, V.z), d = Math.hypot(f.x - p[n - 3], f.y - p[n - 2]), pen = press(e); a.pr ??= p[2]; a.pr += ((pen ?? .75 - Math.min(1, f.v / 1600) * .5) - a.pr) * (pen == null ? .1 : .2); // a mouse has no pressure: quick is thin
+    if (d >= K.gap(V.z)) p.push(K.two(f.x), K.two(f.y), K.two(a.pr)); // ink that is down stays as it is: points are only added
+    if (Math.hypot(q.x - a.hx, q.y - a.hy) > 5 || a.hx == null) { a.hx = q.x; a.hy = q.y; holdTimer(); }
   } else if (a.item?.t === 'shape') {
     const k = T.shape.k; let dx = x - a.sx, dy = y - a.sy;
     if (shift && k !== 'line' && k !== 'arrow') { const m = Math.max(Math.abs(dx), Math.abs(dy)); dx = Math.sign(dx) * m; dy = Math.sign(dy) * m; }
@@ -318,7 +317,7 @@ function up(e) {
   const still = a.lasso ? a.lasso.every(w => Math.hypot(w[0] - a.sx, w[1] - a.sy) * V.z < 8) : Math.hypot(q.x - a.q0.x, q.y - a.q0.y) < 6;
   if (a.grab) { const t = xf; xf = null; need = true; if (t && (t.dx || t.dy || t.k || t.a)) mapSel(a.grab === 'move' ? 'ย้าย' : 'ปรับขนาด', i => K.transform(i, t)); placeBar(); return; }
   if (a.item) {
-    let it = a.item; if (it.t === 'stroke') { it = { ...it, p: K.thin(it.p) }; if (it.p.length === 3) it.p.push(it.p[0] + .4, it.p[1] + .4, it.p[2]); } else if (still && !a.snapped) return it.t === 'tape' ? tapAt(q) : undefined;
+    let it = a.item; if (it.t === 'stroke') { const f = a.f, n = it.p.length; if (!a.snapped && Math.hypot(f.rx - it.p[n - 3], f.ry - it.p[n - 2]) > .05) it = { ...it, p: [...it.p, K.two(f.rx), K.two(f.ry), it.p[n - 1]] }; if (it.p.length === 3) it.p.push(it.p[0] + .4, it.p[1] + .4, it.p[2]); } else if (still && !a.snapped) return it.t === 'tape' ? tapAt(q) : undefined;
     if (it.t === 'stroke' && it.pen !== 'marker' && S.settings.scribble === 'on' && K.isScribble(it.p)) { const b = K.bounds(it), gone = new Set(p.items.filter(i => (i.t === 'stroke' || i.t === 'shape') && K.mostlyIn(i, b)).map(i => i.id)); if (gone.size) return tx('ขีดฆ่าเพื่อลบ', () => setItems(a.pid, p.items.filter(i => !gone.has(i.id)))); }
     tx(TOOLS[T.tool], () => setItems(a.pid, [...p.items, { ...it, id: uid('i') }]));
   } else if (a.cut) { if (a.cut.size) tx('ลบด้วยยางลบ', () => setItems(a.pid, p.items.flatMap(i => a.cut.has(i.id) ? a.extra.get(i.id) || [] : [i]))); }
