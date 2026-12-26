@@ -136,10 +136,10 @@ async function prefs(first) {
 }
 
 // ---------- editor chrome ----------
-const order = ['hand', 'fountain', 'ball', 'brush', 'marker', 'eraser', 'lasso', 'shape', 'ask', 'text', 'note', 'tape', 'laser'];
+const order = ['hand', 'pen', 'marker', 'eraser', 'lasso', 'shape', 'ask', 'text', 'note', 'tape', 'laser'];
 function drawRail() {
   const T = E.T, n = T.tool, t = T[n], W = E.sizesOf(n), big = W && E.WIDTHS[E.kindOf(n)][2], look = n === 'text' ? 'letter' : n === 'eraser' ? 'round' : '';
-  $('#rail').replaceChildren(h('div', { class: 'tools' }, order.map(n => btn(n, E.TOOLS[n], e => { const again = T.tool === n; go('set_tool', { tool: n }); if (again) options($(`#rail [data-t=${n}]`), n); }, { 'aria-pressed': String(T.tool === n), 'data-t': n })), btn('img', 'แทรกรูป', async () => { const [f] = await pick('image/*'); if (f) E.insertImage(f).catch(e => toast(e.message)); }), btn('elems', 'ชิ้นส่วน', e => D.shelf(e.currentTarget, go))),
+  $('#rail').replaceChildren(h('div', { class: 'tools' }, order.map(n => n === 'pen' ? T.pen : n).map(n => btn(n, E.TOOLS[n], () => { const again = T.tool === n; go('set_tool', { tool: n }); if (again) options($(`#rail [data-t=${n}]`), n); }, { 'aria-pressed': String(T.tool === n), 'data-t': n })), btn('img', 'แทรกรูป', async () => { const [f] = await pick('image/*'); if (f) E.insertImage(f).catch(e => toast(e.message)); }), btn('elems', 'ชิ้นส่วน', e => D.shelf(e.currentTarget, go))),
     (t.c && n !== 'laser') || t.bg || W ? h('div', { class: 'quick' }, W ? W.l.map((w, i) => h('button', { type: 'button', class: 'wd ' + look, 'data-i': i, 'aria-label': 'ขนาด ' + w, title: W.i === i ? 'แตะเพื่อปรับขนาด' : 'ขนาด ' + w, 'aria-pressed': String(W.i === i), onclick: e => W.i === i ? sizePanel(e.currentTarget, n, i) : E.resize(n, i, w) }, h('i', { style: `--w:${Math.max(1.5, Math.min(look ? 24 : 14, w / big * (look ? 20 : 8)))}px` }, look === 'letter' ? 'ก' : ''))) : null,
       (t.c && n !== 'laser') || t.bg ? [barColors(n).map(c => dot(c, n)), btn('plus', 'เพิ่มสีบนแถบ', e => colors(e.currentTarget, n, true), { class: 'dot more' })] : null) : '');
 }
@@ -158,10 +158,18 @@ function colors(at, n, add) { // choosing in the panel changes the colour in use
     drop: !add && E.colorsOf(kind).includes(old) && E.colorsOf(kind).length > 1 ? () => { const l = E.colorsOf(kind).filter(x => x !== old); closePop(); saveSettings({ [key]: l }); go('set_tool', { tool: n, color: l[0] }); } : null });
 }
 const dot = (c, n) => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': 'สี ' + c, 'aria-pressed': String(colorNow(n) === c), onclick: e => colorNow(n) === c ? colors(e.currentTarget, n) : go('set_tool', { tool: n, color: c }) });
+// The pens share one button on the bar. Tapping it again shows them, each with a line in its own ink and colour.
+function pens(at, now) {
+  popover(at, h('div', { class: 'optsbox pens' }, h('b', null, 'เครื่องมือเขียน'), E.PENS.map(n => h('button', { type: 'button', 'aria-pressed': String(n === now), onclick: () => { closePop(); go('set_tool', { tool: n }); } }, icon(n, 26), h('span', null, E.TOOLS[n]), penLine(n)))));
+}
+function penLine(n) {
+  const cv = h('canvas', { width: 180, height: 56, 'aria-hidden': 'true' }), c = cv.getContext('2d'), p = []; for (let i = 0; i <= 40; i++) p.push(5 + i * 2, 14 - Math.sin(i / 40 * Math.PI * 2) * 7, .25 + .6 * Math.sin(i / 40 * Math.PI));
+  c.scale(2, 2); c.fillStyle = E.T[n].c; K.fillStroke(c, { t: 'stroke', ink: 2, pen: n, c: E.T[n].c, w: 4 / K.widen(n), p }); return cv;
+}
 function options(at, n) {
   const t = E.T[n], set = (k, v) => { E.setTool(n, { [k]: v }); closePop(); options($(`#rail [data-t=${n}]`), n); }, seg = (k, l) => h('div', { class: 'seg' }, l.map(([v, x]) => h('button', { type: 'button', 'aria-pressed': String(t[k] === v), onclick: () => set(k, v) }, x)));
   const pics = (l, on, f) => h('div', { class: 'seg pics' }, l.map(([v, x, ic]) => h('button', { type: 'button', title: x, 'aria-label': x, 'aria-pressed': String(on(v)), onclick: () => f(v) }, icon(ic || v, 28))));
-  if (['hand', 'lasso', 'laser'].includes(n)) return; if (E.kindOf(n) === 'pen' || ['marker', 'note', 'tape'].includes(n)) return colors(at, n);
+  if (['hand', 'lasso', 'laser'].includes(n)) return; if (E.kindOf(n) === 'pen') return pens(at, n); if (['marker', 'note', 'tape'].includes(n)) return colors(at, n);
   if (n === 'ask') return popover(at, h('div', { class: 'optsbox' }, h('b', null, 'วงถาม AI'), seg('auto', [[false, 'แนบรูป รอพิมพ์แล้วกดส่ง'], [true, 'วงแล้วส่งเลย']]), h('small', null, 'วงรอบโจทย์หรือรูป ส่วนที่วงจะไปเป็นรูปแนบในช่องข้อความของ AI และไม่มีเส้นติดบนหน้า')));
   popover(at, h('div', { class: 'optsbox' }, h('b', null, E.TOOLS[n]),
     n === 'shape' ? [pics([['rect', 'สี่เหลี่ยม'], ['ellipse', 'วงรี'], ['triangle', 'สามเหลี่ยม'], ['line', 'เส้น'], ['arrow', 'ลูกศร']], v => t.k === v, v => set('k', v)), h('div', { class: 'pair' }, pics([[false, 'เส้นทึบ', 'solid'], [true, 'เส้นประ', 'dashed']], v => !!t.dash === v, v => set('dash', v)), pics([[null, 'ไม่เติมสี', 'hollow'], [t.c + '33', 'เติมสี', 'filled']], v => !!t.fill === !!v, v => set('fill', v))), h('small', null, 'เคล็ดลับ: วาดด้วยปากกาแล้วค้างไว้ เส้นจะกลายเป็นรูปทรง')] : null,
@@ -227,7 +235,7 @@ addEventListener('keydown', e => {
   else if (!m) { const t = { p: E.T.last, h: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', v: 'hand', q: 'ask' }[k]; if (t) go('set_tool', { tool: t }); }
 });
 addEventListener('beforeunload', () => { flush(); });
-const VERSION = '13.21'; // the version that is running, shown in the settings. The same number as V in sw.js
+const VERSION = '13.22'; // the version that is running, shown in the settings. The same number as V in sw.js
 let swap = null, seek = null; // swap: opens the new version that is ready. seek: asks the site for one
 function versionRow() {
   const b = h('button', { type: 'button', class: 'sec', onclick: async () => {
