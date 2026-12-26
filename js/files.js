@@ -42,6 +42,13 @@ export async function exportPdf(pages, onProgress) {
 
 const b64 = b => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); });
 const unb64 = s => { const k = s.indexOf(','), m = s.slice(0, k), d = s.slice(k + 1), a = atob(d), u = new Uint8Array(a.length); for (let i = 0; i < a.length; i++) u[i] = a.charCodeAt(i); return new Blob([u], { type: m.slice(5).replace(/;base64$/, '') }); };
+// Pictures, PDFs and recordings that notebooks need, by id.
+const filesOf = (n, out) => { for (const id of n.pages) { const p = S.pages.get(id); if (!p) return false; for (const a of [p.bg, ...p.items.map(i => i.src)]) if (a) out.add(fileOf(a)); } for (const r of S.recs.values()) if (r.nb === n.id && r.src) out.add(r.src); return true; };
+export const filesIn = n => { const out = new Set(); filesOf(n, out); return [...out]; };
+export async function usedFiles() { // null when a page is missing here, so that nothing is taken for unused by mistake
+  const out = new Set(); for (const n of [...S.notebooks.values()]) { await ensure(n.id); if (!filesOf(n, out)) return null; }
+  for (const e of S.elems.values()) for (const i of e.items) if (i.src) out.add(fileOf(i.src)); return out;
+}
 // light: for the copy in Drive. PDFs are there already as files of their own, so the copy names them instead of holding them.
 export async function backup(ids, all, light) {
   const nbs = ids.map(i => S.notebooks.get(i)), out = { app: 'notemate', v: 1, folders: [...S.folders.values()], notebooks: nbs, pages: [], assets: {}, names: {}, files: [], recs: [], decks: all ? [...S.decks.values()] : [], elems: all ? [...S.elems.values()] : [] };

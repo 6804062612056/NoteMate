@@ -93,9 +93,9 @@ function lost(dirs) { // notebook -> its folders that are in Drive's trash. n.bi
 }
 function startDrive() {
   if (!Sync.account() || saving.temp) return;
-  on('change', ({ kind, id }) => { if (kind === 'notebooks') Drive.touched(id); else if (kind === 'pages') Drive.touched(S.pages.get(id)?.nb); else if (kind === 'recs') Drive.touched(S.recs.get(id)?.nb); });
+  on('change', ({ kind, id }) => { if (kind === 'notebooks') S.notebooks.has(id) ? Drive.touched(id) : Drive.dropped(id); else if (kind === 'pages') Drive.touched(S.pages.get(id)?.nb); else if (kind === 'recs') Drive.touched(S.recs.get(id)?.nb); });
   Drive.begin({
-    books: () => [...S.notebooks.values()].filter(n => !n.trashed).map(n => n.id), name: id => { const n = S.notebooks.get(id); return n && !n.trashed ? n.name : null; }, lost, before: async () => { await flush(); await Sync.now(); }, note: id => F.backup([id], false, true),
+    books: () => [...S.notebooks.values()].filter(n => !n.trashed).map(n => n.id), name: id => { const n = S.notebooks.get(id); return n && !n.trashed ? n.name : null; }, state: id => { const n = S.notebooks.get(id); return !n ? 'gone' : n.trashed ? 'trash' : 'live'; }, used: F.usedFiles, lost, before: async () => { await flush(); await Sync.now(); }, note: id => F.backup([id], false, true),
     status: () => { const e = $('#drive-say'), r = $('#redrive'); if (e) e.textContent = driveText(); if (r) r.hidden = Drive.status.state !== 'expired'; },
   });
   addEventListener('online', Drive.back); document.addEventListener('visibilitychange', () => document.hidden || Drive.back()); on('nav', () => app.view === 'library' && Drive.back());

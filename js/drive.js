@@ -67,11 +67,14 @@ export async function getAsset(id) { const [f] = await list({ nmAsset: id }); re
 // ---------- notebooks ----------
 export function begin(h) {
   hooks = h; if (!on()) return say('off');
-  if (mine().all) keep(o => { for (const b of h.books()) o.todo[b] ||= 1; delete o.all; });
+  keep(o => { delete o.binned; }); if (mine().all) keep(o => { for (const b of h.books()) o.todo[b] ||= 1; delete o.all; });
   if (!pass()) return say('expired'); say('wait'); plan(4000);
 }
 export const rescan = () => keep(o => { o.all = true; }); // look at every notebook when the app opens next
-export function touched(nb) { if (!nb || !on()) return; last = Date.now(); keep(o => { o.todo[nb] = (o.todo[nb] || 0) + 1; }); if (running) return; if (!pass()) return status.state === 'scope' || say('expired'); if (['ok', 'wait'].includes(status.state)) say('wait'); plan(QUIET); }
+export function touched(nb) { if (!nb || !on()) return; last = Date.now(); keep(o => { o.todo[nb] = (o.todo[nb] || 0) + 1; }); if (running) return; if (!pass()) return status.state === 'scope' || say('expired'); if (['ok', 'wait'].includes(status.state)) say('wait'); plan(hooks && hooks.state(nb) !== 'live' ? 2000 : QUIET); }
+export function dropped(nb, files) { // deleted for good in the app. This is written down, because a notebook that is merely missing on this device must not cost anything in Drive.
+  if (!on()) return; keep(o => { (o.gone ||= {})[nb] = 1; if (files?.length) (o.unused ||= {})[nb] = files; }); touched(nb);
+}
 const plan = ms => { clearTimeout(timer); timer = setTimeout(() => now(), ms); };
 export function back() { if (on() && pass() && !running) plan(Object.keys(mine().todo).length ? Math.max(2000, QUIET - (Date.now() - last)) : 1500); } // with nothing to send, it still looks for folders thrown away in Drive
 export function now(asked) {
@@ -83,7 +86,7 @@ export function now(asked) {
 async function round(asked) {
   const from = Date.now(), still = () => { if (!asked && last > from) throw fail('paused'); }; say('busy'); await hooks.before(); await thrown(); let bad = null;
   for (const [nb, n] of Object.entries(mine()?.todo || {})) {
-    still(); if (!asked && next.get(nb) > Date.now()) continue;
+    still(); if (!asked && next.get(nb) > Date.now() && hooks.state(nb) === 'live') continue;
     try { await save(nb, still); } catch (e) { if (['paused', 'expired', 'scope', 'noapi', 'quota', 'offline'].includes(e.code)) throw e; bad = e; continue; }
     keep(o => { if (o.todo[nb] === n) delete o.todo[nb]; }); say('busy');
   }
@@ -92,7 +95,7 @@ async function round(asked) {
 // A notebook whose folder the person threw away in Drive goes to the app's own trash. A folder that cannot be found at all counts only
 // while the NoteMate folder this device knew is still there: otherwise everything may just be out of reach, for example after the permission was taken away and given again.
 async function thrown() {
-  const l = await find('(' + ['dir', 'root', 'files'].map(k => has('nmKind', k)).join(' or ') + ')', 'id,trashed,appProperties'), out = new Set(l.filter(f => f.trashed).map(f => f.id)), live = new Set(l.filter(f => !f.trashed).map(f => f.appProperties.nmBook)), lost = new Map();
+  const l = await find('(' + ['dir', 'root', 'files'].map(k => has('nmKind', k)).join(' or ') + ')', 'id,trashed,appProperties'), out = new Set(l.filter(f => f.trashed).map(f => f.id)), live = new Set(l.filter(f => !f.trashed || f.appProperties.nmBy).map(f => f.appProperties.nmBook)), lost = new Map();
   for (const k of ['root', 'files']) if (folders[k] && out.has(await folders[k].catch(() => 0))) delete folders[k]; // nothing new may go into a folder that is in the trash
   for (const f of l) { const nb = f.appProperties.nmBook; if (f.trashed && nb && !live.has(nb)) lost.set(nb, [...lost.get(nb) || [], f.id]); }
   const was = mine()?.seen || {}, root = l.find(f => f.id === was.root && !f.trashed), all = new Set(l.map(f => f.id)), seen = { root: (root || l.find(f => !f.trashed && f.appProperties.nmKind === 'root'))?.id, dirs: {} };
@@ -102,16 +105,37 @@ async function thrown() {
 }
 const digest = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join('');
 async function save(nb, still) {
-  if (hooks.name(nb) == null) return; // deleted or in the trash here: what is in Drive stays
+  const state = hooks.state(nb); if (state === 'gone' && !mine().gone?.[nb]) return;
+  if (state !== 'gone') { keep(o => { delete o.gone?.[nb]; delete o.unused?.[nb]; }); for (const id of mine().binned?.[nb] || []) await unbin(id); keep(o => { delete o.binned?.[nb]; }); } // it is back: the deletion was undone
+  if (state !== 'live') return bin(nb, state === 'gone');
   const name = tidy(hooks.name(nb));
   const note = new Blob([await hooks.note(nb)], { type: 'application/json' }), hash = await digest(note); still();
   for (let again = 0; ; again++) try {
     const have = Object.fromEntries((await list({ nmBook: nb })).reverse().map(f => [f.appProperties.nmKind, f])); let dir = have.dir?.id; // another device may have sent this already
+    if (!dir && !again && await bringBack(nb)) return await save(nb, still);
     if (!dir) { const top = await root(); dir = await makeDir(name, top, { nmKind: 'dir', nmBook: nb }); keep(o => { if (o.seen) { o.seen.root ||= top; o.seen.dirs[nb] = dir; } }); } else if (have.dir.name !== name) await call(`${API}/${dir}`, json('PATCH', { name }));
     const f = have.note, file = name + '.notemate'; if (f && f.appProperties.nmHash === hash && f.name === file) return; still();
     await send(f?.id, { name: file, mimeType: note.type, appProperties: { nmKind: 'note', nmBook: nb, nmHash: hash }, ...(!f && { parents: [dir] }) }, note); next.set(nb, Date.now() + note.size / 100); // 10 more seconds of rest for each MB
     return;
   } catch (e) { if (e.code !== 'gone' || again) throw e; folders = {}; }
+}
+// Files go to Drive's trash, never further. nmBy marks the ones the app put there, so that they are not taken for something the person deleted in Drive.
+const patch = async (id, meta) => (await call(`${API}/${id}?fields=id,trashed`, json('PATCH', meta))).json();
+const toBin = id => patch(id, { trashed: true, appProperties: { nmBy: 'app' } }).catch(e => { if (e.code !== 'gone') throw e; });
+async function unbin(id) { // false: it is not there any more, or the folder around it is in the trash as well
+  try { if ((await patch(id, { trashed: false })).trashed) return false; await patch(id, { appProperties: { nmBy: null } }); return true; } catch (e) { if (!['gone', 'error'].includes(e.code)) throw e; return false; }
+}
+async function bringBack(nb) {
+  const l = (await find([has('nmBook', nb), has('nmKind', 'dir'), has('nmBy', 'app')].join(' and '), 'id,trashed')).filter(f => f.trashed); let ok = false;
+  for (const f of l) if (ok) await patch(f.id, { appProperties: { nmBy: null } }); else ok = await unbin(f.id);
+  return ok;
+}
+async function bin(nb, gone) {
+  for (const f of await list({ nmBook: nb, nmKind: 'dir' })) await toBin(f.id);
+  keep(o => { delete o.seen?.dirs[nb]; }); if (!gone) return;
+  const files = mine().unused?.[nb] || [], used = files.length && await hooks.used(); // not known for sure: the files stay
+  if (used) for (const id of files) if (!used.has(id)) for (const f of await list({ nmAsset: id })) { keep(o => { ((o.binned ||= {})[nb] ||= []).push(f.id); }); await toBin(f.id); }
+  keep(o => { delete o.unused?.[nb]; if (hooks.state(nb) === 'gone') delete o.gone?.[nb]; });
 }
 export const copies = async () => (await list({ nmKind: 'note' }, 'id,name,modifiedTime,size')).map(f => ({ id: f.id, name: f.name.replace(/\.notemate$/, ''), at: Date.parse(f.modifiedTime), size: +f.size }));
 export const fetchCopy = async id => (await call(`${API}/${id}?alt=media`)).blob();
