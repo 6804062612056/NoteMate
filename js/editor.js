@@ -42,11 +42,20 @@ export function mount(el) {
   live.addEventListener('pointerleave', () => { hover = null; liveNeed = true; });
   live.addEventListener('touchend', e => { e.preventDefault(); const f = typeNow; typeNow = null; f?.(); }, { passive: false });
   for (const ev of ['touchstart', 'touchmove', 'gesturestart', 'gesturechange', 'contextmenu']) live.addEventListener(ev, e => e.preventDefault(), { passive: false });
-  live.addEventListener('wheel', e => { e.preventDefault(); if (e.ctrlKey || e.metaKey) zoomAt(V.z * Math.exp(-e.deltaY * .01), e.offsetX, e.offsetY); else pan(-e.deltaX, -e.deltaY); }, { passive: false });
+  live.addEventListener('wheel', wheel, { passive: false });
   on('change', ({ kind, id }) => { if (app.view !== 'editor') return; if (kind !== 'folders') { if (sel) { const p = S.pages.get(sel.pid); if (!p || ![...sel.ids].some(i => p.items.some(x => x.id === i))) select(null); else placeBar(); } relayoutPages(); redraw(); } });
   on('image', id => { for (const [k, b] of bmp) if (b.p.bg === id || b.p.items.some(i => i.src === id)) bmp.delete(k); redraw(); });
   document.fonts?.addEventListener?.('loadingdone', () => { S.pages.forEach(p => K.relayout(p.items)); bmp.clear(); redraw(); });
   requestAnimationFrame(loop);
+}
+// One step of a mouse wheel zooms by 8 percent. A pinch on a trackpad comes as many small steps and follows the fingers.
+let turnedAt = 0, wheelAt = 0;
+function wheel(e) {
+  e.preventDefault(); const now = performance.now(), quiet = now - wheelAt > 150, dy = e.deltaMode ? e.deltaY * 33 : e.deltaY; wheelAt = now;
+  if (e.ctrlKey || e.metaKey) return zoomAt(V.z * Math.exp(-Math.sign(dy) * Math.min(.08, Math.abs(dy) * .01)), e.offsetX, e.offsetY);
+  // a page that is seen whole has nowhere to scroll to, so the wheel turns the page: one for each step, and one for each swipe on a trackpad
+  if (side() && (curPage()?.h || 0) * V.z <= H - 28 && (curPage()?.w || 0) * V.z <= W && Math.abs(dy) > Math.abs(e.deltaX)) { if (Math.abs(dy) >= 80 ? now - turnedAt > 120 : quiet) { turnedAt = now; land(); snap(app.page, 0, dy > 0 ? -9 : 9); } return; }
+  pan(-e.deltaX, -dy);
 }
 // Pages sit in one column, or side by side when the person turns pages sideways. Then each page has a screen to itself: it is seen whole, and the next one waits outside.
 let flat = 'vertical'; const side = () => flat === 'horizontal';
@@ -56,8 +65,9 @@ function relayoutPages() {
   for (const p of ps) { const room = side() ? Math.max(p.w + 60, W / whole(p)) : 0; xs.push(side() ? at + (room - p.w) / 2 : (maxW - p.w) / 2); tops.push(side() ? 0 : at); at += side() ? room : p.h + GAP; }
   tops.end = at; app.page = Math.max(0, Math.min(app.page, n.pages.length - 1));
 }
-// The zoom at which a page is seen whole. A tall page on a wide screen would get too small, so that one fills the width.
-function whole(p) { if (!W || !p) return 1; const w = (W - 24) / p.w, all = Math.min(w, (H - 30) / p.h); return Math.min(1.25, all * p.w < W * .6 ? w : all); }
+// The zoom at which a page is seen whole. A tall page on a wide tablet would get too small to write on, so there it fills the width.
+const mouse = matchMedia('(hover:hover) and (pointer:fine)');
+function whole(p) { if (!W || !p) return 1; const w = (W - 24) / p.w, all = Math.min(w, (H - 30) / p.h); return Math.min(1.25, !mouse.matches && all * p.w < W * .6 ? w : all); }
 export function openView(i = 0) { select(null); app.page = i; relayoutPages(); fit(); goTo(i); }
 export function fit() { if (!W || !maxW) return; const pad = Math.max(12, Math.min(90, (W - 700) * .25)); V.z = (W - pad * 2) / maxW; if (V.z > 1.25) V.z = 1.25; if (side()) V.z = whole(curPage()); V.x = side() ? midX(app.page) : (maxW - W / V.z) / 2; V.fit = true; clampV(); redraw(); emit('view'); }
 const midX = (i, z = V.z) => xs[i] + (pageAt(i)?.w || 1000) / 2 - W / z / 2;
@@ -279,7 +289,8 @@ function begin(e, q) {
 function move(e) {
   const q = local(e); if (e.pointerType !== 'touch') { hover = q; if (T.tool === 'eraser') liveNeed = true; }
   const o = pts.get(e.pointerId); if (!o) return; let px = q.x - o.x, py = q.y - o.y; o.x = q.x; o.y = q.y; if (tap) tap.d += Math.hypot(px, py);
-  if (pinch) { const [a, b] = [...pts.values()].filter(p => p.type === 'touch'); if (!b) return; const d = Math.hypot(a.x - b.x, a.y - b.y), x = (a.x + b.x) / 2, y = (a.y + b.y) / 2; if (tap && tap.d < 14) return; pan(x - pinch.x, y - pinch.y); zoomAt(V.z * d / pinch.d, x, y); pinch = { ...pinch, d, x, y }; return; }
+  if (pinch) { const [a, b] = [...pts.values()].filter(p => p.type === 'touch'); if (!b) return; const d = Math.hypot(a.x - b.x, a.y - b.y), x = (a.x + b.x) / 2, y = (a.y + b.y) / 2; if (!pinch.on) { if (Math.abs(d - pinch.d) < 10 && Math.hypot(x - pinch.x, y - pinch.y) < 10) return; pinch = { ...pinch, d, x, y, on: true }; return; } pan(x - pinch.x, y - pinch.y); zoomAt(V.z * d / pinch.d, x, y); pinch = { ...pinch, d, x, y }; return; }
+  if (panAt && o.type === 'touch' && !panAt.on) { if (Math.hypot(q.x - panAt.sx, q.y - panAt.sy) < 8) return; panAt.on = true; px = py = 0; } // a finger that only lies there does not move the page
   if (panAt) { const t = performance.now(), dt = Math.max(8, t - panAt.t), dX = q.x - panAt.sx, dY = q.y - panAt.sy;
     if (side() && (curPage()?.w || 0) * V.z <= W) { if (!panAt.ax && Math.hypot(dX, dY) > 8) panAt.ax = Math.abs(dX) > Math.abs(dY) || (curPage()?.h || 0) * V.z <= H - 28 ? 'x' : 'y'; if (panAt.ax !== 'x') px = 0; if (panAt.ax !== 'y') py = 0; } // one direction at a time, so pages do not wobble
     pan(px, py); panAt = { ...panAt, x: q.x, y: q.y, t, vx: px / dt * 16, vy: py / dt * 16 }; return; }

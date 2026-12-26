@@ -197,13 +197,13 @@ async function start() {
   Promise.all(['26px Anuphan', '700 26px Anuphan', '24px Mali', '700 24px Mali', '24px "Noto Serif Thai"'].map(f => document.fonts.load(f, 'กa').catch(() => 0)));
 }
 addEventListener('keydown', e => {
-  if (app.view !== 'editor' || e.target.matches('input,textarea,select') || document.querySelector('dialog')) return; const m = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
-  if (m && k === 'z') { e.preventDefault(); go(e.shiftKey ? 'redo' : 'undo'); } else if (m && k === 'c') E.copySel(); else if (m && k === 'x') E.copySel(true); else if (m && k === 'd') { e.preventDefault(); if (E.sel) E.paste(E.selected(), 24); } else if (m && k === 'a') { e.preventDefault(); go('select_items', { ids: E.curPage().items.map(i => i.id) }); }
+  if (app.view !== 'editor' || e.target.matches('input,textarea,select') || document.querySelector('dialog')) return; const m = e.metaKey || e.ctrlKey, typed = e.key.toLowerCase(), k = !/^[a-z]$/.test(typed) && /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : typed; // by its place when the keyboard is set to Thai
+  if (m && k === 'z') { e.preventDefault(); go(e.shiftKey ? 'redo' : 'undo'); } else if (m && k === 'y') { e.preventDefault(); go('redo'); } else if (m && k === 'c') E.copySel(); else if (m && k === 'x') E.copySel(true); else if (m && k === 'd') { e.preventDefault(); if (E.sel) E.paste(E.selected(), 24); } else if (m && k === 'a') { e.preventDefault(); go('select_items', { ids: E.curPage().items.map(i => i.id) }); }
   else if (k === 'delete' || k === 'backspace') E.removeSel(); else if (k === 'escape') E.select(null); else if (k === 'pagedown' || k === 'arrowright') E.goTo(app.page + 1); else if (k === 'pageup' || k === 'arrowleft') E.goTo(app.page - 1);
   else if (!m) { const t = { p: E.T.last, h: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', v: 'hand', q: 'ask' }[k]; if (t) go('set_tool', { tool: t }); }
 });
 addEventListener('beforeunload', () => { flush(); });
-const VERSION = '13.12'; // the version that is running, shown in the settings. The same number as V in sw.js
+const VERSION = '13.13'; // the version that is running, shown in the settings. The same number as V in sw.js
 let swap = null, seek = null; // swap: opens the new version that is ready. seek: asks the site for one
 function versionRow() {
   const b = h('button', { type: 'button', class: 'sec', onclick: async () => {
