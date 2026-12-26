@@ -9,18 +9,41 @@ const PENS = { ball: { thinning: .12, k: 1 }, fountain: { thinning: .6, k: 1.25 
 
 // ---------- strokes ----------
 const paths = new WeakMap(), boxes = new WeakMap(), lays = new WeakMap();
+// The points as they come from a pencil shake a little and now and then step back, and every step back would be drawn as a round knot in the line.
+// So a line is evened out before it is drawn: steps back go, places and pressure become an average of what is near, and the points get equal distances. What is stored stays as written.
+export function even(p, w) {
+  const q = []; for (let i = 0; i < p.length; i += 3) {
+    const c = [p[i], p[i + 1], p[i + 2]], b = q.at(-1), a = q.at(-2); if (b && Math.hypot(c[0] - b[0], c[1] - b[1]) < .05) continue;
+    // back and then on again: the turn was not meant
+    if (a && i + 3 < p.length) { const ux = b[0] - a[0], uy = b[1] - a[1], back = (c[0] - b[0]) * ux + (c[1] - b[1]) * uy < 0; if (back && Math.hypot(c[0] - b[0], c[1] - b[1]) < w && (p[i + 3] - c[0]) * ux + (p[i + 4] - c[1]) * uy > 0) continue; }
+    q.push(c);
+  }
+  if (q.length < 4) return q;
+  const at = [0]; for (let i = 1; i < q.length; i++) at.push(at[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]));
+  const all = at.at(-1), r = Math.min(w * .35, 2), rp = r * 4, step = Math.max(.5, Math.min(w * .3, 2)), n = Math.max(3, Math.ceil(all / step)), out = []; let k = 0;
+  // where the line is at a distance t from its start; j walks along, so that a long line stays quick
+  const mix = (t, j) => { while (j < q.length - 2 && at[j + 1] < t) j++; while (j > 0 && at[j] > t) j--; const f = (t - at[j]) / (at[j + 1] - at[j]), a = q[j], b = q[j + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, j]; };
+  for (let i = 0; i <= n; i++) {
+    const t = all * i / n, m = Math.min(1, t / (r * 2), (all - t) / (r * 2)); let x = 0, y = 0, z = 0, sw = 0, sz = 0, j = k; // the ends stay where they are
+    for (let u = -4; u <= 4; u++) {
+      const g = Math.exp(-u * u / 5), a = mix(Math.max(0, Math.min(all, t + u * r * .5 * m)), j); if (!u) k = a[3]; j = a[3]; x += a[0] * g; y += a[1] * g; sw += g;
+      const b = mix(Math.max(0, Math.min(all, t + u * rp * .5)), j); z += b[2] * g; sz += g;
+    }
+    out.push([x / sw, y / sw, z / sz]);
+  }
+  return out;
+}
 export function strokePath(s, live) {
   if (!live && paths.has(s)) return paths.get(s);
-  const path = new Path2D(), p = s.p;
+  const path = new Path2D(), pts = even(s.p, s.w), p = s.pen === 'marker' ? pts.flat() : null;
   if (s.pen === 'marker') {
     path.moveTo(p[0], p[1]);
     if (p.length < 6) path.lineTo(p[0] + .5, p[1]);
     for (let i = 3; i < p.length - 3; i += 3) path.quadraticCurveTo(p[i], p[i + 1], (p[i] + p[i + 3]) / 2, (p[i + 1] + p[i + 4]) / 2);
     if (p.length >= 6) path.lineTo(p.at(-3), p.at(-2));
   } else {
-    const k = PENS[s.pen] || PENS.ball, pts = [];
-    for (let i = 0; i < p.length; i += 3) pts.push([p[i], p[i + 1], p[i + 2]]);
-    const o = getStroke(pts, { size: s.w * k.k, thinning: k.thinning, smoothing: .5, streamline: live ? .35 : .25, simulatePressure: false, last: !live });
+    const k = PENS[s.pen] || PENS.ball;
+    const o = getStroke(pts, { size: s.w * k.k, thinning: k.thinning, smoothing: .3, streamline: .2, simulatePressure: false, last: !live });
     if (o.length) { path.moveTo(...o[0]); for (let i = 0; i < o.length; i++) { const a = o[i], b = o[(i + 1) % o.length]; path.quadraticCurveTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); } path.closePath(); }
   }
   if (!live) paths.set(s, path);

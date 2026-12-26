@@ -272,7 +272,7 @@ function move(e) {
     pan(px, py); panAt = { ...panAt, x: q.x, y: q.y, t, vx: px / dt * 16, vy: py / dt * 16 }; return; }
   if (!act || act.id !== e.pointerId) return;
   if (act.pen) penAt = performance.now();
-  const evs = e.getCoalescedEvents?.() || []; for (const ev of evs.length ? evs : [e]) drag(ev, local(ev), e.shiftKey);
+  const evs = e.getCoalescedEvents?.() || []; for (const ev of evs.length ? [...evs].sort((a, b) => a.timeStamp - b.timeStamp) : [e]) { if (ev.timeStamp < act.t) continue; act.t = ev.timeStamp; drag(ev, local(ev), e.shiftKey); } // Safari can hand over points that were drawn already
   liveNeed = true;
 }
 function drag(e, q, shift) {
