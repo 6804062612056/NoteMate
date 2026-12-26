@@ -56,6 +56,7 @@ export function mount(el) {
   live.addEventListener('pointerleave', () => { hover = null; liveNeed = true; });
   live.addEventListener('touchend', e => { e.preventDefault(); const f = typeNow; typeNow = null; f?.(); }, { passive: false });
   for (const ev of ['touchstart', 'touchmove', 'gesturestart', 'gesturechange', 'contextmenu']) live.addEventListener(ev, e => e.preventDefault(), { passive: false });
+  addEventListener('contextmenu', e => { if (panAt?.right || performance.now() - rightAt < 100) e.preventDefault(); }); // the drag may end outside the page, and Windows opens the menu there
   live.addEventListener('wheel', wheel, { passive: false });
   on('change', ({ kind, id }) => { if (app.view !== 'editor') return; if (kind !== 'folders') { if (sel) { const p = S.pages.get(sel.pid); if (!p || ![...sel.ids].some(i => p.items.some(x => x.id === i))) select(null); else placeBar(); } relayoutPages(); redraw(); } });
   on('image', id => { for (const [k, b] of bmp) if (b.p.bg === id || b.p.items.some(i => i.src === id)) bmp.delete(k); redraw(); });
@@ -328,6 +329,7 @@ const world = (q, pid) => {
   const p = pageAt(i); return p && { p, i, x: X - xs[i], y: Y - tops[i] };
 };
 const draws = e => e.pointerType !== 'touch' || S.settings.finger === 'draw' || (S.settings.finger === 'auto' && !penSeen);
+const rightOf = e => e.pointerType === 'mouse' && e.button === 2; let rightAt = -1e4; // rightAt: when a drag with the right button ended
 function down(e) {
   if (e.pointerType === 'mouse' && e.button === 1) e.preventDefault();
   if (e.pointerType === 'pen') { penAt = performance.now(); if (!penSeen) { penSeen = true; emit('pen'); } }
@@ -338,9 +340,10 @@ function down(e) {
   const touches = [...pts.values()].filter(p => p.type === 'touch');
   if (touches.length === 1) tap = { t: performance.now(), n: 1, d: 0 }; else if (tap && touches.length > 1) tap.n = Math.max(tap.n, touches.length);
   if (touches.length >= 2) { if (act && !act.pen) abort(); panAt = null; const [a, b] = touches; pinch = { crop: !!crop && !!cropHit({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }), d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, sx: (a.x + b.x) / 2, z: V.z, from: app.page }; return; }
-  if (crop && e.button !== 1) { const k = cropHit(q); if (k) { act = { id: e.pointerId, pid: crop.pid, pen: e.pointerType === 'pen', crop: k, q0: q, p0: cropAt(q), f0: crop.f, F0: crop.F }; placeBar(); } else endCrop(true); return; }
+  const drags = e.button === 1 || rightOf(e); // the wheel button and the right button of a mouse move the page, whatever tool is held
+  if (crop && !drags) { const k = cropHit(q); if (k) { act = { id: e.pointerId, pid: crop.pid, pen: e.pointerType === 'pen', crop: k, q0: q, p0: cropAt(q), f0: crop.f, F0: crop.F }; placeBar(); } else endCrop(true); return; }
   const held = e.pointerType === 'touch' && T.tool === 'lasso' && onSel(q); // a finger moves what is selected, also when fingers otherwise scroll
-  if (T.tool === 'hand' || !draws(e) && !held || e.button === 1) { panAt = { ...q, t: performance.now(), sx: q.x, sy: q.y, from: app.page }; return; }
+  if (T.tool === 'hand' || !draws(e) && !held || drags) { panAt = { ...q, t: performance.now(), sx: q.x, sy: q.y, from: app.page, right: rightOf(e) }; return; }
   begin(e, q);
 }
 // The pencil comes down while fingers or the palm lie on the screen: from here they are only resting, until they are lifted.
@@ -417,7 +420,7 @@ function inTouch(e, f) { if (e.pointerType === 'mouse') return f(); typeNow = f;
 function up(e) {
   const q = local(e), had = pts.delete(e.pointerId); if (!had) return;
   if (pinch) { if (![...pts.values()].some(p => p.type === 'touch')) { const z = pinch; pinch = null; if (z.crop) placeBar(); else if (side() && tap?.d >= 14) snap(z.from, Math.abs(V.z / z.z - 1) < .15 ? z.x - z.sx : 0); if (tap && tap.n > 1 && tap.d < 16 && performance.now() - tap.t < 350) { const l = tap.n === 2 ? undo() : redo(); if (l) toast((tap.n === 2 ? 'ย้อนกลับ: ' : 'ทำซ้ำ: ') + l); } tap = null; } return; }
-  if (panAt) { const o = panAt; panAt = null; if (Math.hypot(q.x - o.sx, q.y - o.sy) < 8) return tapAt(q); const quick = performance.now() - o.t < 60; if (side()) snap(o.from, q.x - o.sx, quick ? o.vx || 0 : 0); if (quick && Math.hypot(side() ? 0 : o.vx || 0, o.vy || 0) > 2) vel = { x: side() ? 0 : o.vx, y: o.vy }; return; }
+  if (panAt) { const o = panAt; panAt = null; if (o.right) rightAt = performance.now(); if (Math.hypot(q.x - o.sx, q.y - o.sy) < 8) return o.right ? undefined : tapAt(q); const quick = performance.now() - o.t < 60; if (side()) snap(o.from, q.x - o.sx, quick ? o.vx || 0 : 0); if (quick && Math.hypot(side() ? 0 : o.vx || 0, o.vy || 0) > 2) vel = { x: side() ? 0 : o.vx, y: o.vy }; return; }
   if (!act || act.id !== e.pointerId) return; clearTimeout(hold);
   const a = act, p = S.pages.get(a.pid); act = null; liveNeed = true;
   if (a.crop) return placeBar();
