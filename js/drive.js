@@ -1,4 +1,4 @@
-// Google Drive: pictures, imported PDFs, and a backup file of every notebook, in the person's own Drive.
+// Google Drive: pictures, imported PDFs, AI chats, and a backup file of every notebook, in the person's own Drive.
 // No PDF with the handwriting in it is made here: the person exports one when they want it. Ones that older versions sent are left alone.
 // The scope is drive.file, so the app sees only the files it made. Handwriting, text and settings still travel through js/sync.js.
 // Google's pass lasts about an hour. supabase/functions/drive-pass gives a new one while it holds the person's permission. When it does not,
@@ -161,5 +161,15 @@ async function bin(nb, gone) {
   if (used) for (const id of files) if (!used.has(id)) for (const f of await list({ nmAsset: id })) { keep(o => { ((o.binned ||= {})[nb] ||= []).push(f.id); }); await toBin(f.id); }
   keep(o => { delete o.unused?.[nb]; if (hooks.state(nb) === 'gone') delete o.gone?.[nb]; });
 }
+// ---------- AI chats: js/talks.js decides what goes where ----------
+export const chats = {
+  list: () => find(`(${has('nmKind', 'chat')} or ${has('nmKind', 'chats')})`, 'id,name,trashed,parents,appProperties'), // the ones in the trash too
+  get: async id => (await call(`${API}/${id}?alt=media`)).json(), bin: toBin,
+  async put(fid, { id, name, rev, at }, text) {
+    const meta = { name: tidy(name) + '.json', mimeType: 'application/json', appProperties: { nmKind: 'chat', nmChat: id, nmRev: rev, nmAt: String(at) } }, blob = new Blob([text], { type: 'application/json' });
+    for (let again = 0; ; again++) try { const dir = await folder('chats', 'แชต AI', root), f = await send(fid, fid ? meta : { ...meta, parents: [dir] }, blob); if (!f.trashed) return { fid: f.id, dir }; if (again) throw fail('error', 'the folder is in the trash'); fid = null; folders = {}; }
+    catch (e) { if (e.code !== 'gone' || again) throw e; fid = null; folders = {}; }
+  },
+};
 export const copies = async () => (await list({ nmKind: 'note' }, 'id,name,modifiedTime,size')).map(f => ({ id: f.id, name: f.name.replace(/\.notemate$/, ''), at: Date.parse(f.modifiedTime), size: +f.size }));
 export const fetchCopy = async id => (await call(`${API}/${id}?alt=media`)).blob();

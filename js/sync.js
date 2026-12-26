@@ -40,13 +40,13 @@ export async function signIn(drive) { // always asks for the person's Drive too.
   const { error } = await (await sb()).auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, scopes: Drive.SCOPE, queryParams: { access_type: 'offline', ...(drive && me ? { prompt: 'consent', login_hint: me.email, include_granted_scopes: 'true' } : { prompt: 'select_account consent' }) } } });
   if (error) throw new Error('เปิดหน้าล็อกอินไม่สำเร็จ ลองอีกครั้ง');
 }
-export async function signOut(forget) {
+export async function signOut(forget, wipe) {
   if (lget('nm_keys_todo') === 'off') { await now(); if (lget('nm_keys_todo') === 'off') throw new Error('ยังลบคีย์ออกจากบัญชีไม่สำเร็จ ต่ออินเทอร์เน็ตแล้วลองออกอีกครั้ง'); }
   clearTimeout(timer); hooks = null; await running?.catch(() => {});
   try { await (await sb()).auth.signOut({ scope: 'local' }); } catch (e) { console.warn('sign-out', e); }
   Drive.renewWith(null); Drive.dropPass(); if (forget && account()) Drive.forget(account().id);
   if (forget) forgetKeys(here()); else forgetKeys(list('nm_keys_got')); // keys kept in the account do not stay behind for the next person
-  delete localStorage[ME]; if (forget) await local?.destroy(); location.href = location.pathname;
+  delete localStorage[ME]; if (forget) { await wipe?.(); await local?.destroy(); } location.href = location.pathname;
 }
 
 // ---------- API keys in the account (off until the person switches it on) ----------

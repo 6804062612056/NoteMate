@@ -5,6 +5,7 @@ import * as K from './ink.js';
 import { colorPanel } from './colors.js';
 import { C, ext, run, library, importFiles, loadTabs, COVER_COLORS } from './commands.js';
 import * as AI from './claude.js';
+import * as Talks from './talks.js';
 import * as Sync from './sync.js';
 import * as Drive from './drive.js';
 import * as F from './files.js';
@@ -78,7 +79,7 @@ const driveText = () => { const n = Drive.status.left, k = Sync.status.files, w 
 const linkDrive = async () => { E.commitText(); await flush(); Sync.signIn(true).catch(e => toast(e.message)); };
 function driveForm() {
   const b = (t, f, c = 'sec') => h('button', { type: 'button', class: c, onclick: f }, t), l = (t, hint, c) => h('div', { class: 'line' }, h('span', { class: 'what' }, t, hint), c), off = !Drive.on(), stale = ['expired', 'scope'].includes(Drive.status.state);
-  return group('Google Drive', l(off ? 'เก็บลง Google Drive' : 'โฟลเดอร์ NoteMate', h('small', { role: 'status', id: 'drive-say' }, driveText()), off ? b('เชื่อม Drive', linkDrive, 'pri') : stale ? b('เชื่อมใหม่', linkDrive, 'pri') : b('ส่งตอนนี้', () => { Sync.retryFiles(); Drive.now(true); })),
+  return group('Google Drive', l(off ? 'เก็บลง Google Drive' : 'โฟลเดอร์ NoteMate', h('small', { role: 'status', id: 'drive-say' }, driveText()), off ? b('เชื่อม Drive', linkDrive, 'pri') : stale ? b('เชื่อมใหม่', linkDrive, 'pri') : b('ส่งตอนนี้', () => { Sync.retryFiles(); Talks.now(); Drive.now(true); })),
     !off && !stale && l('นำสมุดกลับจาก Drive', h('small', null, 'ได้เป็นสมุดเล่มใหม่ เล่มเดิมไม่ถูกทับ'), b('เลือกสมุด', fromDrive)));
 }
 async function fromDrive() {
@@ -103,9 +104,9 @@ function startDrive() {
   let told = 0; on('indrive', () => { if (Date.now() - told > 60000) { told = Date.now(); toast('รูปหรือ PDF นี้อยู่ใน Google Drive กดเชื่อม Drive ใหม่ในคลังสมุดหรือตั้งค่าเพื่อเปิด'); } });
 }
 async function leave() {
-  await flush(); await Sync.now(); const n = Sync.status.left;
-  const v = await dialog('ออกจากระบบ?', h('div', null, h('p', null, n ? `ยังมี ${n} รายการที่ไม่ได้ส่งขึ้นบัญชี ถ้าลบสำเนาในเครื่องตอนนี้ รายการเหล่านั้นจะหาย` : 'สมุดทั้งหมดอยู่ในบัญชีแล้ว ถ้าใช้เครื่องร่วมกับคนอื่น ให้ลบสำเนาในเครื่องนี้ด้วย'), Sync.keysKept() && h('p', null, 'คีย์ AI ยังเก็บอยู่ในบัญชี ถ้าจะลบออกด้วย ให้ปิด "จำคีย์ไว้ในบัญชี" ในหน้าตั้งค่าก่อน')), [['ยกเลิก', null], ...(n ? [] : [['ออกและลบสำเนา', 'forget']]), ['ออก เก็บสำเนาไว้', 'keep']]);
-  if (v) await Sync.signOut(v === 'forget').catch(e => toast(e.message));
+  await flush(); await Promise.all([Sync.now(), Talks.now()]); const n = Sync.status.left, c = await Talks.waiting();
+  const v = await dialog('ออกจากระบบ?', h('div', null, h('p', null, n ? `ยังมี ${n} รายการที่ไม่ได้ส่งขึ้นบัญชี ถ้าลบสำเนาในเครื่องตอนนี้ รายการเหล่านั้นจะหาย` : 'สมุดทั้งหมดอยู่ในบัญชีแล้ว ถ้าใช้เครื่องร่วมกับคนอื่น ให้ลบสำเนาในเครื่องนี้ด้วย'), c > 0 && h('p', null, `แชต AI ${c} เรื่องยังไม่ได้ขึ้น Google Drive ถ้าลบสำเนา แชตเหล่านั้นจะหาย`), Sync.keysKept() && h('p', null, 'คีย์ AI ยังเก็บอยู่ในบัญชี ถ้าจะลบออกด้วย ให้ปิด "จำคีย์ไว้ในบัญชี" ในหน้าตั้งค่าก่อน')), [['ยกเลิก', null], ...(n ? [] : [['ออกและลบสำเนา', 'forget']]), ['ออก เก็บสำเนาไว้', 'keep']]);
+  if (v) await Sync.signOut(v === 'forget', AI.wipe).catch(e => toast(e.message));
 }
 async function offerMove() {
   const n = await localBooks().catch(() => 0); if (!n) return;
@@ -203,7 +204,7 @@ async function start() {
   ext.panel = (panel, t, open) => { if (panel === 'pages') togglePages(open); else if (panel === 'chat') AI.toggle(open); else if (!document.querySelector('dialog')) prefs({ account: 'me', ai: 'ai', writing: 'write', look: 'look', data: 'data' }[t] || 'write'); };
   E.mount($('#desk')); AI.mount($('#claude')); look();
   let came = null; try { came = await boot(); } catch (e) { console.error(e); $('#loading').replaceChildren(h('p', null, 'เปิดข้อมูลสมุดไม่ได้ ตรวจอินเทอร์เน็ตแล้วโหลดหน้าใหม่'), h('button', { type: 'button', class: 'pri', onclick: () => location.reload() }, 'โหลดใหม่')); return; }
-  $('#loading').remove(); loadTabs(); look(); drawAll(); AI.adopt(); startDrive();
+  $('#loading').remove(); loadTabs(); look(); drawAll(); AI.adopt(); startDrive(); AI.restore();
   guard(came === 'new' ? '' : came, () => { if (came && came !== 'new') toast(came); if (Sync.account()) offerMove(); });
   on('image', id => { for (const t of document.querySelectorAll('#pages .th')) { const p = t.seen && S.pages.get(t.dataset.id); if (p?.bg === id && !thumbs.get(p.id)?.ok) { io.unobserve(t); io.observe(t); } } }); // a page of the list whose background was not there yet
   let q = 0; const soon = () => { if (!q) q = requestAnimationFrame(() => { q = 0; if (app.view === 'library') drawLibrary(); else { drawTop(); drawPages(); } }); };
@@ -220,7 +221,7 @@ addEventListener('keydown', e => {
   else if (!m) { const t = { p: E.T.last, h: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', v: 'hand', q: 'ask' }[k]; if (t) go('set_tool', { tool: t }); }
 });
 addEventListener('beforeunload', () => { flush(); });
-const VERSION = '13.15'; // the version that is running, shown in the settings. The same number as V in sw.js
+const VERSION = '13.16'; // the version that is running, shown in the settings. The same number as V in sw.js
 let swap = null, seek = null; // swap: opens the new version that is ready. seek: asks the site for one
 function versionRow() {
   const b = h('button', { type: 'button', class: 'sec', onclick: async () => {

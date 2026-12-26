@@ -1,11 +1,12 @@
 // The AI panel. The web app uses the person's own API key, from any service in AIS. Inside claude.ai it uses their Claude account.
-import { S, app, emit, uid, on, saveSettings } from './store.js';
+import { S, app, emit, uid, on, saveSettings, putAsset, getAsset } from './store.js';
 import { C, ext, run, check } from './commands.js';
 import * as E from './editor.js';
 import { pageBlob } from './files.js';
 import { keysButton } from './keys.js';
 import * as Chat from './chat.js';
 import * as Sync from './sync.js';
+import * as Talks from './talks.js';
 import { md } from './md.js';
 import { MAKERS, generate } from './pictures.js';
 import { confirmBox, h, $, icon, btn, dialog, toast, popover, closePop, menu, pick, saveFile, line, group } from './ui.js';
@@ -24,7 +25,7 @@ How the app works, for questions about it. If a command can do it, do it instead
 - Tools: hand (scroll), ball, fountain and brush pens, marker, eraser (whole strokes or parts), lasso (select; then move, also to another page, resize, turn, recolour, copy, order, keep as element; a picture can also be cropped with the crop button, then dragged under the frame), shape, text, note (sticky), tape (hides an answer, tap to peel), ask (circle something for you), laser. Tapping the tool in hand again opens its options. The bar has three sizes, shared by all pens: tapping the one in use opens a slider to change it. Tapping the colour in use opens the colour panel with ready-made colours, any colour, and the ones used lately; the plus adds a colour to the bar. Holding the pen still at the end of a stroke turns it into a neat shape.
 - iPad: two fingers zoom; tapping with two fingers undoes, with three redoes. With an Apple Pencil, fingers scroll. Computer: Ctrl+wheel zooms, Ctrl+Z and Ctrl+Y undo and redo, Ctrl+C, X, D, A work on the selection, arrow keys turn pages, P H E L S T V Q pick tools.
 - Library: folders, favourites, flashcards, trash. Import takes PDF, pictures and backup files. A PDF becomes a notebook to write on.
-- Storage: writing and text are kept on the device and in the account, which syncs devices. PDFs, pictures and backup copies are in the person's Google Drive, in the folder NoteMate. The link to Drive renews itself; if it ever stops, a button to link Drive again appears in the library and in settings. Deleting a notebook in the app moves its Drive files to the trash there.
+- Storage: writing and text are kept on the device and in the account, which syncs devices. PDFs, pictures and backup copies are in the person's Google Drive, in the folder NoteMate. Chats with you are kept there too: the clock button at the top of this panel lists earlier ones, to open or delete. After the app is reloaded you see only the text of the chat, not the pictures and command results from before, so read the page again when you need it. The link to Drive renews itself; if it ever stops, a button to link Drive again appears in the library and in settings. Deleting a notebook in the app moves its Drive files to the trash there.
 - Settings has the tabs account, ai, writing, look and data; data has backup, version and update.
 Only the person can: sign in or out, connect Drive, type an API key, choose files to import, confirm a download or a permanent deletion. For these open the right place with show_panel when there is one, and say what to tap. Never ask for a key or password in the chat. If the app cannot do something, say so plainly and offer the nearest thing it can do.`;
 // Services and their suggested models: name, note, price in / out per million tokens (checked 2026-12-26), tier inside claude.ai.
@@ -45,7 +46,7 @@ const savePrefs = () => { if (!hosted) saveSettings({ ai: prefs() }); };
 export function adopt() { // after signing in, or when another device changed the choice
   if (hosted) return; const a = S.settings.ai, had = prefs(); if (!a) { if (Object.keys(had).length) savePrefs(); return; }
   if (Sync.same(a, had)) return; const was = aiNow(); for (const k of Object.keys(had)) if (!(k in a)) ls(k, ''); for (const k in a) if (PREFS.test(k) && typeof a[k] === 'string') ls(k, a[k]);
-  drawModel(); if (aiNow() !== was) { busy?.abort(); history = []; seen = null; } if (!log.querySelector('.me')) draw();
+  drawModel(); if (aiNow() !== was) { busy?.abort(); history = recap(); seen = null; } if (!log.querySelector('.me')) draw();
 }
 const aiNow = () => !hosted && AIS[ls('cn_ai')] ? ls('cn_ai') : 'claude';
 const keyOf = id => ls(slot('key', id));
@@ -67,18 +68,18 @@ const b64 = b => new Promise(ok => { const r = new FileReader(); r.onload = () =
 async function askClaude(text, ui, signal, group, pic, files = []) {
   const { default: Anthropic } = await import('../vendor/anthropic.js');
   client ||= new Anthropic({ apiKey: ls('cn_key'), dangerouslyAllowBrowser: true });
-  const model = modelNow(), p = usePage && app.view === 'editor' && E.curPage(), start = history.length; let bad = 0;
-  history.push({ role: 'user', content: [{ type: 'text', text: `<app_state>${await getState()}</app_state>` }, ...(p && p !== seen ? [{ type: 'text', text: 'The open page:' }, await picBlock(await pageBlob(p, 1.1, 'image/jpeg'))] : []), ...(pic ? [{ type: 'text', text: 'What the person circled:' }, await picBlock(pic.blob)] : []), ...(files.length ? [{ type: 'text', text: 'Pictures the person attached:' }, ...await Promise.all(files.map(f => picBlock(f.blob)))] : []), { type: 'text', text }] }); const before = seen; if (p) seen = p;
+  const model = modelNow(), p = usePage && app.view === 'editor' && E.curPage(), talked = history, start = talked.length; let bad = 0;
+  talked.push({ role: 'user', content: [{ type: 'text', text: `<app_state>${await getState()}</app_state>` }, ...(p && p !== seen ? [{ type: 'text', text: 'The open page:' }, await picBlock(await pageBlob(p, 1.1, 'image/jpeg'))] : []), ...(pic ? [{ type: 'text', text: 'What the person circled:' }, await picBlock(pic.blob)] : []), ...(files.length ? [{ type: 'text', text: 'Pictures the person attached:' }, ...await Promise.all(files.map(f => picBlock(f.blob)))] : []), { type: 'text', text }] }); const before = seen; if (p) seen = p;
   try {
     for (let n = 0; n < 40; n++) {
-      const body = { model, max_tokens: 64000, system: rules('Claude'), tools, messages: history, cache_control: { type: 'ephemeral' }, thinking: { type: 'adaptive' }, output_config: { effort: 'medium' } };
+      const body = { model, max_tokens: 64000, system: rules('Claude'), tools, messages: talked, cache_control: { type: 'ephemeral' }, thinking: { type: 'adaptive' }, output_config: { effort: 'medium' } };
       if (!model.includes('haiku')) Object.assign(body, { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
       const st = client.beta.messages.stream(body, { signal }); st.on('text', d => ui.text(d)); let m;
       try { m = await st.finalMessage(); bad = 0; } catch (e) { if (e instanceof Anthropic.APIError || signal.aborted || bad++ >= 2) throw e; continue; }
-      if (m.stop_reason === 'refusal') { history.length = start; seen = before; ui.note('Claude ตอบคำขอนี้ไม่ได้ ลองเปลี่ยนวิธีถาม'); return; }
+      if (m.stop_reason === 'refusal') { talked.length = start; if (talked === history) seen = before; ui.note('Claude ตอบคำขอนี้ไม่ได้ ลองเปลี่ยนวิธีถาม'); return; }
       const calls = m.content.filter(b => b.type === 'tool_use');
       if (calls.length && m.stop_reason !== 'tool_use') throw new Error('คำตอบถูกตัดกลางคัน ลองสั่งให้สั้นลง');
-      history.push({ role: 'assistant', content: m.content }); ui.gap();
+      talked.push({ role: 'assistant', content: m.content }); ui.gap();
       if (m.stop_reason === 'pause_turn') continue;
       if (!calls.length) { if (m.stop_reason === 'max_tokens') ui.note('คำตอบยาวเกินและถูกตัด'); return; }
       const out = [];
@@ -88,12 +89,12 @@ async function askClaude(text, ui, signal, group, pic, files = []) {
         catch (e) { content = String(e.message || e); err = true; step(false); }
         out.push({ type: 'tool_result', tool_use_id: b.id, content, is_error: err });
       }
-      history.push({ role: 'user', content: out }); if (signal.aborted) return;
+      talked.push({ role: 'user', content: out }); if (signal.aborted) return;
     }
     ui.note('หยุดไว้ก่อนเพราะทำไปหลายขั้นแล้ว พิมพ์ “ทำต่อ” เพื่อไปต่อ');
   } catch (e) {
     // drop the unfinished turn, so the next request stays valid
-    history.length = start; seen = before; if (signal.aborted) return;
+    talked.length = start; if (talked === history) seen = before; if (signal.aborted) return;
     if (e instanceof Anthropic.AuthenticationError) { client = null; ui.note('คีย์ใช้ไม่ได้ ตรวจคีย์ในหน้าตั้งค่า'); }
     else if (e instanceof Anthropic.RateLimitError) ui.note('เรียกใช้ถี่เกินไป รอสักครู่แล้วลองใหม่');
     else if (e instanceof Anthropic.APIConnectionError) ui.note('ต่อ Claude API ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่');
@@ -106,31 +107,31 @@ const fnTools = Object.entries(C).map(([name, [, description, parameters]]) => (
 const noPics = l => l.map(m => Array.isArray(m.content) ? { ...m, content: m.content.filter(c => c.type === 'text').map(c => c.text).join('\n') || '(picture left out)' } : m);
 const askApi = (...a) => aiNow() === 'claude' ? askClaude(...a) : askOther(...a);
 async function askOther(text, ui, signal, group, pic, files = []) {
-  const ai = conn(), p = usePage && app.view === 'editor' && E.curPage(), start = history.length, before = seen, name = label(ai.id, ai.model);
+  const ai = conn(), p = usePage && app.view === 'editor' && E.curPage(), talked = history, start = talked.length, before = seen, name = label(ai.id, ai.model);
   if (!ai.url || !ai.model) return ui.note('ใส่ที่อยู่ API และชื่อโมเดลในหน้าตั้งค่าก่อน');
-  history.push({ role: 'user', content: [{ type: 'text', text: `<app_state>${await getState()}</app_state>` }, ...(p && p !== seen ? [{ type: 'text', text: 'The open page:' }, await Chat.imagePart(await pageBlob(p, 1.1, 'image/jpeg'))] : []), ...(pic ? [{ type: 'text', text: 'What the person circled:' }, await Chat.imagePart(pic.blob)] : []), ...(files.length ? [{ type: 'text', text: 'Pictures the person attached:' }, ...await Promise.all(files.map(f => Chat.imagePart(f.blob)))] : []), { type: 'text', text }] }); if (p) seen = p;
+  talked.push({ role: 'user', content: [{ type: 'text', text: `<app_state>${await getState()}</app_state>` }, ...(p && p !== seen ? [{ type: 'text', text: 'The open page:' }, await Chat.imagePart(await pageBlob(p, 1.1, 'image/jpeg'))] : []), ...(pic ? [{ type: 'text', text: 'What the person circled:' }, await Chat.imagePart(pic.blob)] : []), ...(files.length ? [{ type: 'text', text: 'Pictures the person attached:' }, ...await Promise.all(files.map(f => Chat.imagePart(f.blob)))] : []), { type: 'text', text }] }); if (p) seen = p;
   try {
     for (let n = 0; n < 40; n++) {
       const go = l => Chat.answer(ai, [{ role: 'system', content: rules('the AI assistant') }, ...l], fnTools, signal, ui.text); let r;
-      try { r = await go(blind === ai.model ? noPics(history) : history); }
-      catch (e) { if (blind === ai.model || ![400, 404, 415, 422].includes(e.status) || !/image|vision|multimodal|modalit/i.test(e.message)) throw e; blind = ai.model; ui.soft(`${name} อ่านรูปไม่ได้ จึงส่งไปเฉพาะข้อความ`); r = await go(noPics(history)); }
+      try { r = await go(blind === ai.model ? noPics(talked) : talked); }
+      catch (e) { if (blind === ai.model || ![400, 404, 415, 422].includes(e.status) || !/image|vision|multimodal|modalit/i.test(e.message)) throw e; blind = ai.model; ui.soft(`${name} อ่านรูปไม่ได้ จึงส่งไปเฉพาะข้อความ`); r = await go(noPics(talked)); }
       const { msg, finish } = r, calls = msg.tool_calls || [];
-      if (finish === 'content_filter') { history.length = start; seen = before; ui.note(`${name} ตอบคำขอนี้ไม่ได้ ลองเปลี่ยนวิธีถาม`); return; }
+      if (finish === 'content_filter') { talked.length = start; if (talked === history) seen = before; ui.note(`${name} ตอบคำขอนี้ไม่ได้ ลองเปลี่ยนวิธีถาม`); return; }
       if (calls.length && finish === 'length') throw new Error('คำตอบถูกตัดกลางคัน ลองสั่งให้สั้นลง');
       if (!calls.length && !msg.content) throw new Error(`${name} ไม่ได้ตอบอะไร ลองส่งอีกครั้ง`);
-      history.push(msg); ui.gap(); if (!calls.length) { if (finish === 'length') ui.note('คำตอบยาวเกินและถูกตัด'); return; }
+      talked.push(msg); ui.gap(); if (!calls.length) { if (finish === 'length') ui.note('คำตอบยาวเกินและถูกตัด'); return; }
       const pics = [];
       for (const b of calls) {
         const step = ui.step(b.function.name); let content;
         try { if (signal.aborted) throw new Error('Stopped by the person'); let input; try { input = JSON.parse(b.function.arguments || '{}'); } catch { b.function.arguments = '{}'; throw new Error('The arguments were not valid JSON'); } const o = await run(b.function.name, input, { group, signal, chat: ui.chat }), img = o?._image; if (img) { delete o._image; pics.push({ type: 'text', text: `Picture returned by ${b.function.name}:` }, await Chat.imagePart(img)); } content = JSON.stringify(o ?? null); step(true); }
         catch (e) { content = 'Error: ' + String(e.message || e); step(false); }
-        history.push({ role: 'tool', tool_call_id: b.id, content });
+        talked.push({ role: 'tool', tool_call_id: b.id, content });
       }
-      if (pics.length) history.push({ role: 'user', content: pics }); if (signal.aborted) return;
+      if (pics.length) talked.push({ role: 'user', content: pics }); if (signal.aborted) return;
     }
     ui.note('หยุดไว้ก่อนเพราะทำไปหลายขั้นแล้ว พิมพ์ “ทำต่อ” เพื่อไปต่อ');
   } catch (e) {
-    history.length = start; seen = before; if (signal.aborted) return; // drop the unfinished turn, so the next request stays valid
+    talked.length = start; if (talked === history) seen = before; if (signal.aborted) return; // drop the unfinished turn, so the next request stays valid
     ui.note(e.status === undefined ? 'ไม่สำเร็จ: ' + e.message : why(e, ai));
   }
 }
@@ -169,7 +170,7 @@ let log, box, go, busy = null, useSel = false, chip, ctx, pics, modelBtn, usePag
 const picBlock = async b => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await b64(b) } });
 function setModel(m, id = aiNow()) { // each service has its own message format, so a change of service starts a new conversation
   const moved = id !== aiNow(); ls(slot('model', id), m); if (!hosted) ls('cn_ai', id); savePrefs(); drawModel();
-  if (moved) { busy?.abort(); history = []; seen = null; draw(); }
+  if (moved) fresh();
 }
 // The AI's own settings, for the commands. Keys are never shown to it.
 ext.ai = {
@@ -249,6 +250,48 @@ export function keyForm() {
   show(aiNow()); return box;
 }
 function reset() { seen = null; files.forEach(f => URL.revokeObjectURL(f.url)); files = []; setPic(null); history = []; turns = []; }
+
+// ---------- kept chats (js/talks.js) ----------
+let talk = null, saveAt = 0, unsaved = null; // talk: the chat on screen, or null before the first message
+function fresh() { busy?.abort(); reset(); talk = null; ls('cn_talk', ''); draw(); }
+function keepTalk(t, now) { if (hosted) return; if (unsaved && unsaved !== t) flushTalk(); unsaved = t; if (now) return flushTalk(); saveAt ||= setTimeout(flushTalk, 1000); }
+function flushTalk() { clearTimeout(saveAt); saveAt = 0; const t = unsaved; unsaved = null; return t ? Talks.save(t).catch(e => console.warn('chat not saved', e)) : Promise.resolve(); }
+// What the AI is told of a chat that was opened again: only its words, which every service understands. Pictures and command results stay out.
+function recap() {
+  const out = []; let room = 60000; for (const t of [...talk?.turns || []].reverse()) {
+    const said = t.parts.filter(p => p.k === 'text').map(p => p.t).join('\n\n').trim(), did = t.parts.some(p => p.k === 'step' && p.ok || p.k === 'pic'); if (!said && !did) continue; const q = t.me + (t.pics.length ? '\n\n(Pictures were attached; they are no longer here.)' : '');
+    if ((room -= said.length + q.length) < 0) break; out.unshift({ role: 'user', content: q }, { role: 'assistant', content: said || 'Done.' });
+  } return out;
+}
+async function small(b) { const im = await decode(b), w = im.naturalWidth || im.width, hh = im.naturalHeight || im.height, k = Math.min(1, 640 / Math.max(w, hh)), cv = h('canvas'); cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(hh * k)); const c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height); c.drawImage(im, 0, 0, cv.width, cv.height); return cv.toDataURL('image/jpeg', .8); }
+function drawTalk() {
+  if (!talk?.turns.length) return draw(); const old = log.scrollTop, end = log.scrollHeight - old - log.clientHeight < 60;
+  log.replaceChildren(...talk.turns.flatMap(t => [h('div', { class: 'me' }, t.pics.map(src => h('img', { src, alt: 'รูปที่แนบ' })), t.me), h('div', { class: 'them' }, t.parts.map(p => p.k === 'text' ? h('div', { class: 'md' }, md(p.t)) : p.k === 'step' ? h('div', { class: 'step ' + (p.ok ? 'ok' : 'no') }, C[p.n]?.[0] || p.n) : p.k === 'pic' ? oldPic(p) : h('p', { class: p.k === 'note' ? 'warn' : 'wait' }, p.t)), !t.done && h('p', { class: 'warn' }, 'คำตอบนี้ถูกตัดกลางคัน'))]));
+  log.scrollTop = end || !old ? 1e9 : old;
+}
+function oldPic(p) { // a picture the AI sent earlier: on this device, else in Drive
+  const c = picCard({ title: p.title, get blob() { return this.b; }, b: null, url: '' }), im = c.querySelector('img'); im.alt = 'กำลังเปิดรูป…';
+  getAsset(p.id).then(b => { if (!b) throw new Error('missing'); const url = URL.createObjectURL(b); c.replaceWith(picCard({ title: p.title, blob: b, url })); }).catch(e => { console.warn('chat picture', e); c.replaceWith(h('p', { class: 'wait' }, `เปิดรูป "${p.title}" ไม่ได้ตอนนี้ รูปอยู่ใน Google Drive`)); });
+  return c;
+}
+async function openTalk(id, quiet) {
+  let t; try { t = await Talks.get(id); } catch (e) { console.warn('chat', e); if (!quiet) toast('เปิดแชตนี้ไม่ได้ ลองอีกครั้งเมื่อเชื่อม Google Drive แล้ว'); return false; }
+  if (!t) { if (!quiet) toast('แชตนี้ถูกลบแล้ว'); return false; } if (quiet && talk) return false;
+  busy?.abort(); reset(); talk = { id: t.id, title: t.title, made: t.made, turns: t.turns }; history = recap(); ls('cn_talk', id); log.scrollTop = 0; drawTalk(); return true;
+}
+async function talksMenu(at) {
+  await flushTalk(); const l = await Talks.list().catch(() => []); const box = h('div', { class: 'talks' }), day = t => new Date(t).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' });
+  const rows = l => box.replaceChildren(h('b', null, 'ประวัติแชต'), l.length ? h('div', { class: 'list' }, l.map(t => h('div', { class: 'talk' }, h('button', { type: 'button', 'aria-current': String(t.id === talk?.id), onclick: async () => { closePop(); await openTalk(t.id); } }, h('span', null, t.title), h('small', null, day(t.at) + (t.waits ? ' · รอขึ้น Drive' : ''))), btn('trash', 'ลบแชตนี้: ' + t.title, async () => { closePop(); if (!await confirmBox('ลบแชตนี้?', `"${t.title}" จะหายจากทุกเครื่อง ไฟล์ใน Google Drive จะไปอยู่ในถังขยะของ Drive 30 วัน`, 'ลบแชต')) return; if (talk?.id === t.id) fresh(); await Talks.remove(t.id).catch(e => { console.warn(e); toast('ลบไม่สำเร็จ ลองอีกครั้ง'); }); })))) : h('small', null, 'ยังไม่มีแชต'), h('small', null, 'เก็บในเครื่องนี้และใน Google Drive โฟลเดอร์ NoteMate › แชต AI'));
+  rows(l); if (!popover(at, box)) return; Talks.now().then(async () => { if (box.isConnected) rows(await Talks.list()); }).catch(() => {}); // chats of other devices
+}
+// When the app opens: the chat that was on screen comes back.
+export async function restore() {
+  if (hosted) return; try { await Talks.start(Sync.account()?.id); } catch (e) { return console.warn('chats', e); }
+  on('talk', async id => { if (talk?.id !== id || busy) return; const t = await Talks.get(id).catch(() => talk); if (talk?.id !== id || busy) return; if (!t) return fresh(); talk.title = t.title; talk.turns = t.turns; history = recap(); seen = null; drawTalk(); });
+  addEventListener('pagehide', flushTalk); document.addEventListener('visibilitychange', () => document.hidden && flushTalk());
+  const id = ls('cn_talk'); if (id && !talk) await openTalk(id, true); Talks.soon(3000);
+}
+export async function wipe() { ls('cn_talk', ''); await Talks.destroy(); }
 const QUICK = [['ทำการ์ดทบทวน', 'อ่านหน้านี้แล้วทำชุดการ์ดทบทวน 8 ถึง 12 ใบด้วย save_deck'], ['สรุปหน้านี้', 'สรุปเนื้อหาของหน้านี้ แล้วเขียนสรุปลงหน้าใหม่ถัดจากหน้านี้'], ['ลายมือเป็นข้อความ', 'อ่านลายมือบนหน้านี้ แล้วพิมพ์เป็นข้อความลงหน้าใหม่ถัดไป พร้อมบันทึก transcript'], ['ทำแบบทดสอบ', 'สร้างแบบทดสอบ 5 ข้อจากหน้านี้ลงหน้าใหม่ เขียนเฉลยไว้ใต้แต่ละข้อแล้วปิดด้วยเทป'], ['วาดแผนผัง', 'วาดแผนผังความคิดจากเนื้อหาหน้านี้ลงหน้าใหม่']];
 const QLIB = [['สร้างสมุดเรียน', 'สร้างสมุดเรียน 1 เล่มพร้อมหน้าปกด้านใน สารบัญ และหน้าจดแบบคอร์เนลล์ 5 หน้า'], ['แพลนสัปดาห์นี้', 'สร้างสมุดแพลนเนอร์รายสัปดาห์ 1 เล่ม'], ['จัดคลังให้หน่อย', 'ดูสมุดทั้งหมดแล้วจัดเข้าโฟลเดอร์ตามหัวข้อ']];
 export function mount(el) {
@@ -258,7 +301,7 @@ export function mount(el) {
   modelBtn = h('button', { type: 'button', id: 'model', 'aria-label': 'เลือกโมเดล', onclick: modelMenu }, h('span', null, label(aiNow(), modelNow())), icon('chev', 16));
   on('circle', circled); on('circled', ({ focus }) => { toggle(true); if (focus) box.focus({ preventScroll: true }); }); // focusing after a Pencil stroke puts iPadOS in handwriting mode, without a keyboard
   box.addEventListener('blur', () => scrollTo(0, 0)); on('view', drawCtx); on('nav', drawCtx); on('change', drawCtx);
-  el.append(h('header', null, h('h2', null, 'AI'), modelBtn, btn('plus', 'เริ่มแชตใหม่', () => { busy?.abort(); reset(); draw(); }), btn('more', 'ตัวเลือกแผง', e => menu(e.currentTarget, [['swap', S.settings.ai_side === 'left' ? 'ย้ายแผงไปขวา' : 'ย้ายแผงไปซ้าย', () => run('update_settings', { ai_side: S.settings.ai_side === 'left' ? 'right' : 'left' })], ['fit', 'ความกว้างปกติ', () => run('update_settings', { ai_width: 350 })], ['gear', 'ตั้งค่า AI', settings]])), btn('x', 'ปิด', () => toggle(false))), log, chip, ctx, h('div', { class: 'ask' }, pics, btn('img', 'แนบรูป', async () => attach(await pick('image/*', true)), { id: 'attach' }), box, keysButton(() => box), go), grip(el)); drawCtx();
+  el.append(h('header', null, h('h2', null, 'AI'), modelBtn, btn('plus', 'เริ่มแชตใหม่', () => fresh()), hosted ? '' : btn('clock', 'ประวัติแชต', e => talksMenu(e.currentTarget)), btn('more', 'ตัวเลือกแผง', e => menu(e.currentTarget, [['swap', S.settings.ai_side === 'left' ? 'ย้ายแผงไปขวา' : 'ย้ายแผงไปซ้าย', () => run('update_settings', { ai_side: S.settings.ai_side === 'left' ? 'right' : 'left' })], ['fit', 'ความกว้างปกติ', () => run('update_settings', { ai_width: 350 })], ['gear', 'ตั้งค่า AI', settings]])), btn('x', 'ปิด', () => toggle(false))), log, chip, ctx, h('div', { class: 'ask' }, pics, btn('img', 'แนบรูป', async () => attach(await pick('image/*', true)), { id: 'attach' }), box, keysButton(() => box), go), grip(el)); drawCtx();
   box.oninput = () => { box.style.height = 'auto'; box.style.height = Math.min(160, box.scrollHeight) + 'px'; }; box.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover:hover)').matches) { e.preventDefault(); send(); } };
   box.addEventListener('paste', e => { const l = [...e.clipboardData.files].filter(f => f.type.startsWith('image/')); if (l.length) { e.preventDefault(); attach(l); } });
   el.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); }); el.addEventListener('drop', e => { if (e.dataTransfer.files.length) { e.preventDefault(); attach(e.dataTransfer.files); } });
@@ -289,19 +332,25 @@ function bigPic(p) {
     h('div', { class: 'row' }, h('button', { type: 'button', class: 'sec', onclick: save }, 'บันทึกรูป'), app.view === 'editor' && h('button', { type: 'button', class: 'pri', onclick: async () => { if (await place()) end(); } }, 'ใส่ในหน้านี้'))));
   d.addEventListener('cancel', e => { e.preventDefault(); end(); }); document.body.append(d); d.showModal();
 }
+function picCard(p) {
+  const { place, save } = picActs(p), some = f => () => p.blob ? f() : toast('รูปกำลังโหลด');
+  return h('figure', { class: 'pict' }, h('button', { type: 'button', class: 'see', 'aria-label': 'ดูรูปเต็มจอ: ' + p.title, onclick: some(() => bigPic(p)) }, h('img', { ...(p.url && { src: p.url }), alt: p.title, onload: () => { if (log.scrollHeight - log.scrollTop - log.clientHeight < 700) log.scrollTop = 1e9; } })), h('figcaption', null, h('b', null, p.title), btn('addpage', 'ใส่ในหน้านี้', some(place)), btn('down', 'บันทึกรูป', some(save))));
+}
 export async function send(q) {
   const text = (q || box.value).trim() || (pic ? CIRCLED : files.length ? 'ดูรูปที่แนบมา แล้วอธิบายให้หน่อย' : ''); if (!text || busy) return; if (!ready()) return hosted ? toast('ยังเชื่อม Claude ไม่ได้') : settings();
   toggle(true); log.querySelector('.hello')?.remove(); box.value = ''; box.style.height = 'auto';
-  const wait = h('p', { class: 'wait' }, 'กำลังคิด…'), at = h('div', { class: 'them' }, wait); const shot = pic, sent = files; pic = null; files = []; drawPics(); log.append(h('div', { class: 'me' }, shot ? h('img', { src: shot.url, alt: 'ส่วนที่วงไว้' }) : null, sent.map(f => h('img', { src: f.url, alt: 'รูปที่แนบ' })), text), at); let cur = null, whole = null;
+  const wait = h('p', { class: 'wait' }, 'กำลังคิด…'), at = h('div', { class: 'them' }, wait); const shot = pic, sent = files; pic = null; files = []; drawPics(); const mine = talk ||= { id: uid('ch'), title: text.replace(/\s+/g, ' ').slice(0, 60), made: Date.now(), turns: [] }, turn = { id: uid('t'), at: Date.now(), me: text, pics: [], parts: [] }; mine.turns.push(turn); if (!hosted) ls('cn_talk', mine.id); keepTalk(mine, true);
+  const part = p => { turn.parts.push(p); keepTalk(mine); return p; }, still = Promise.all([...(shot ? [shot] : []), ...sent].map(p => small(p.blob).catch(() => null))).then(l => { turn.pics = l.filter(Boolean); keepTalk(mine); });
+  log.append(h('div', { class: 'me' }, shot ? h('img', { src: shot.url, alt: 'ส่วนที่วงไว้' }) : null, sent.map(f => h('img', { src: f.url, alt: 'รูปที่แนบ' })), text), at); let cur = null, whole = null;
   const down = () => { log.scrollTop = 1e9; }, put = el => { at.insertBefore(el, wait); down(); return el; };
-  const say = () => ({ el: put(h('div', { class: 'md' })), t: '', due: 0 }), show = (m, live) => { cancelAnimationFrame(m.due); m.due = 0; m.el.replaceChildren(...md(m.t, live)); down(); }, later = m => { m.due ||= requestAnimationFrame(() => show(m, true)); };
-  const ui = { text: d => { cur ||= say(); cur.t += d; later(cur); }, gap: () => { if (cur) show(cur); cur = null; }, all: t => { whole ||= say(); whole.t = t; later(whole); }, soft: t => { put(h('p', { class: 'wait' }, t)); }, note: t => { put(h('p', { class: 'warn' }, t)); }, step: n => { const s = put(h('div', { class: 'step' }, C[n]?.[0] || n)); return ok => s.classList.add(ok ? 'ok' : 'no'); } };
-  const picCard = p => { const { place, save } = picActs(p); ui.gap(); put(h('figure', { class: 'pict' }, h('button', { type: 'button', class: 'see', 'aria-label': 'ดูรูปเต็มจอ: ' + p.title, onclick: () => bigPic(p) }, h('img', { src: p.url, alt: p.title, onload: down })), h('figcaption', null, h('b', null, p.title), btn('addpage', 'ใส่ในหน้านี้', place), btn('down', 'บันทึกรูป', save)))); };
+  const say = () => ({ el: put(h('div', { class: 'md' })), t: '', due: 0, part: part({ k: 'text', t: '' }) }), show = (m, live) => { cancelAnimationFrame(m.due); m.due = 0; m.el.replaceChildren(...md(m.t, live)); down(); }, later = m => { m.part.t = m.t; keepTalk(mine); m.due ||= requestAnimationFrame(() => show(m, true)); };
+  const ui = { text: d => { cur ||= say(); cur.t += d; later(cur); }, gap: () => { if (cur) show(cur); cur = null; }, all: t => { whole ||= say(); whole.t = t; later(whole); }, soft: t => { part({ k: 'soft', t }); put(h('p', { class: 'wait' }, t)); }, note: t => { part({ k: 'note', t }); put(h('p', { class: 'warn' }, t)); }, step: n => { const s = put(h('div', { class: 'step' }, C[n]?.[0] || n)), p = part({ k: 'step', n, ok: false }); return ok => { p.ok = !!ok; keepTalk(mine); s.classList.add(ok ? 'ok' : 'no'); }; } };
+  const showPic = p => { ui.gap(); put(picCard(p)); if (hosted) return; const o = part({ k: 'pic', title: p.title, id: '' }); stored.push(putAsset(new File([p.blob], p.title.replace(/[\\/:*?"<>|]/g, ' ') + '.' + (p.blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg'), { type: p.blob.type })).then(id => { o.id = id; keepTalk(mine); }, e => { console.warn('chat picture', e); turn.parts = turn.parts.filter(x => x !== o); })); }, stored = [still];
   const agree = (m, stop) => new Promise(ok => { // the price is shown before anything is spent
     const end = v => { stop.removeEventListener('abort', no); c.remove(); ok(v); }, no = () => end(false), yes = () => { end(true); };
     const c = h('div', { class: 'price' }, h('p', null, `สร้างรูปด้วย ${m.name} ราคาประมาณ ${m.price} ต่อรูป คิดเงินจากคีย์ของคุณ`), h('div', { class: 'row' }, h('button', { type: 'button', class: 'sec', onclick: no }, 'ไม่สร้าง'), h('button', { type: 'button', class: 'pri', onclick: yes }, 'สร้างรูป'))); stop.addEventListener('abort', no); put(c);
   });
-  ui.chat = { show: picCard, create: async (a, stop) => {
+  ui.chat = { show: showPic, create: async (a, stop) => {
     const id = maker(); if (!id) throw new Error('Pictures cannot be generated: ' + (ls('cn_pic') === 'off' ? 'the person switched it off in settings.' : 'no Gemini or OpenAI key is set.') + ' Offer send_drawing, or tell the person that a key can be added in settings.');
     if (!ls('cn_picgo') && !await agree(MAKERS[id], stop)) throw new Error('The person chose not to make this picture. Do not try again unless asked.'); stop.throwIfAborted();
     return generate(id, keyOf(id), a.prompt, a.shape, a.title, stop);
@@ -310,4 +359,5 @@ export async function send(q) {
   const items = useSel ? E.selected().map(i => i.id) : []; useSel = false; chip.hidden = true;
   try { await (hosted ? askHosted : askApi)(shot ? `${text}\n\n(The circled area on the open page is x ${Math.round(shot.box.x)}, y ${Math.round(shot.box.y)}, w ${Math.round(shot.box.w)}, h ${Math.round(shot.box.h)}; item ids inside: ${shot.ids.slice(0, 80).join(', ') || 'none'}. Answer in the chat; write on the page only if asked.)` : items.length ? `${text}\n\n(About these selected items only: ${items.slice(0, 200).join(', ')})` : text, ui, ctl.signal, uid('ai'), shot, sent); } catch (e) { console.error(e); ui.note('ไม่สำเร็จ: ' + (e.message || e)); }
   ui.gap(); if (whole) show(whole); if (ctl.signal.aborted) ui.note('หยุดแล้ว'); wait.remove(); busy = null; go.replaceChildren(icon('send')); go.setAttribute('aria-label', 'ส่ง');
+  turn.done = true; await Promise.all(stored); if (!hosted) { await keepTalk(mine, true); Talks.soon(); }
 }
