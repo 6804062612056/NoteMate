@@ -14,6 +14,10 @@
 3. สร้าง OAuth client แบบ Web application ใน Google Cloud ใส่ redirect URI เป็น `https://<project>.supabase.co/auth/v1/callback` แล้วนำ Client ID กับ Client Secret ไปใส่ที่ Authentication → Providers → Google
 4. ใส่ Project URL และ publishable key ใน `js/config.js` ถ้าเว้นว่าง แอปจะเก็บสมุดในเครื่องอย่างเดียว
 
+การตั้งค่าและโมเดลที่เลือกตามบัญชีไปด้วย ส่วน API key จะเก็บในบัญชี (ตาราง `ai_keys`) เมื่อผู้ใช้เปิดสวิตช์ "จำคีย์ไว้ในบัญชี" เท่านั้น เจ้าของบัญชีอ่านได้คนเดียว แต่ผู้ดูแลโปรเจกต์ Supabase เปิดดูได้
+
+เมื่อไฟล์ `supabase/setup.sql` เปลี่ยน ให้รันซ้ำ
+
 ค่าใน `js/config.js` เปิดเผยได้ ห้ามใส่ secret key (service_role) หรือ Google client secret ใน repo
 
 ## ใช้งาน

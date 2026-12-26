@@ -81,6 +81,7 @@ export function saveSettings(patch) {
 
 // ---------- backend: IndexedDB (this device) ----------
 // With an account, every write also leaves a note in the outbox: what the account's copy was before the change (base) and its number (rev).
+const shared = ({ ai_width, ...s }) => s; // the panel's width depends on the screen, so it stays with the device
 const LOCAL = 'claudenote', dbOf = a => a ? 'notemate_' + a.id : LOCAL;
 async function idbBackend(me = null) {
   const db = await new Promise((ok, no) => {
@@ -91,8 +92,8 @@ async function idbBackend(me = null) {
   db.onversionchange = () => db.close();
   const q = (st, mode, f) => new Promise((ok, no) => { const t = db.transaction(st, mode), r = f(t.objectStore(st)); t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error); });
   const many = (sts, f) => new Promise((ok, no) => { const t = db.transaction(sts, 'readwrite'), get = (s, k) => new Promise((y, n) => { const r = t.objectStore(s).get(k); r.onsuccess = () => y(r.result); r.onerror = () => n(r.error); }); let out; t.oncomplete = () => ok(out); t.onerror = t.onabort = () => no(t.error || new Error('not saved')); f((s, k, v) => v === null ? t.objectStore(s).delete(k) : t.objectStore(s).put(v, k), get).then(v => { out = v; }, e => { try { t.abort(); } catch { /* already over */ } no(e); }); });
-  const at = kind => kind === 'pages' ? 'pages' : 'meta', plain = (kind, r) => !r ? null : kind === 'pages' ? JSON.parse(r.data) : r.obj; // plain: the form that is sent to the account
-  const row = (kind, nb, d) => !d ? null : kind === 'pages' ? { nb: d.nb || nb, data: JSON.stringify(d) } : { kind, obj: d };
+  const at = kind => kind === 'pages' ? 'pages' : 'meta', plain = (kind, r) => !r ? null : kind === 'pages' ? JSON.parse(r.data) : kind === 'settings' ? shared(r.obj) : r.obj; // plain: the form that is sent to the account
+  const row = (kind, nb, d, was) => !d ? null : kind === 'settings' ? { kind, obj: { ...was, ...d } } : kind === 'pages' ? { nb: d.nb || nb, data: JSON.stringify(d) } : { kind, obj: d };
   const value = d => d.obj ? d.kind === 'pages' ? { nb: d.obj.nb, data: packPage(d.obj) } : { kind: d.kind, obj: d.obj } : null;
   navigator.storage?.persist?.().catch(() => {});
   const self = {
@@ -100,9 +101,10 @@ async function idbBackend(me = null) {
     meta: () => q('meta', 'readonly', s => s.getAll()),
     pages: async nb => (await q('pages', 'readonly', s => s.index('nb').getAll(nb))).map(r => unpackPage(r.data)),
     write: async d => {
-      if (!me || d.kind === 'settings') return q(at(d.kind), 'readwrite', s => d.obj ? s.put(value(d), d.id) : s.delete(d.id)); // settings stay with the device
+      if (!me) return q(at(d.kind), 'readwrite', s => d.obj ? s.put(value(d), d.id) : s.delete(d.id));
       await many([at(d.kind), 'outbox', 'sync'], async (set, get) => {
-        const o = await get('outbox', d.id), rev = o ? 0 : await get('sync', d.id) || 0, old = o || !rev ? null : plain(d.kind, await get(at(d.kind), d.id));
+        const o = await get('outbox', d.id), rev = o ? 0 : await get('sync', d.id) || 0, had = o || !(rev || d.kind === 'settings') ? null : plain(d.kind, await get(at(d.kind), d.id)), old = rev ? had : null;
+        if (d.kind === 'settings' && !o && Sync.same(had, shared(d.obj))) return set(at(d.kind), d.id, value(d)); // only this device's own part changed
         set('outbox', d.id, o ? { ...o, n: o.n + 1 } : { id: d.id, kind: d.kind, nb: d.nb || null, base: old, rev, n: 1 }); set(at(d.kind), d.id, value(d));
       }); Sync.soon();
     },
@@ -115,18 +117,21 @@ async function idbBackend(me = null) {
     device: async () => { const d = await q('sync', 'readonly', s => s.get('~device')); if (d) return d; const n = uid('dv'); await q('sync', 'readwrite', s => s.put(n, '~device')); return n; },
     cursor: async v => v === undefined ? await q('sync', 'readonly', s => s.get('~cursor')) || 0 : q('sync', 'readwrite', s => s.put(v, '~cursor')),
     forget: id => many(['outbox', 'sync'], async (set, get) => { const o = await get('outbox', id); if (o) set('outbox', id, { ...o, rev: 0, base: null }); set('sync', id, null); }),
+    // the first device to sign in gives the account its settings
+    seed: () => many(['meta', 'outbox', 'sync'], async (set, get) => { if (!await get('sync', 'settings') && !await get('outbox', 'settings') && await get('meta', 'settings')) set('outbox', 'settings', { id: 'settings', kind: 'settings', nb: null, base: null, rev: 0, n: 1 }); }),
     // sent: drop the note, unless the thing was changed again meanwhile
     done: (o, rev, sent) => many(['outbox', 'sync'], async (set, get) => { const x = await get('outbox', o.id); if (rev) set('sync', o.id, rev); if (x) set('outbox', o.id, x.n === o.n ? null : { ...x, base: sent, rev }); }),
     // a newer copy from the account: merge it with what waits here
     take: (r, merge, same) => many([at(r.kind), 'outbox', 'sync'], async (set, get) => {
-      if ((await get('sync', r.id) || 0) >= r.rev) return null; const theirs = r.deleted ? null : r.data, o = await get('outbox', r.id), data = o ? merge(o.base, plain(r.kind, await get(at(r.kind), r.id)), theirs) : theirs;
-      if (o) set('outbox', r.id, same(data, theirs) ? null : { ...o, base: theirs, rev: r.rev, n: o.n + 1 }); set('sync', r.id, r.rev); set(at(r.kind), r.id, row(r.kind, r.nb, data)); return { data };
+      if ((await get('sync', r.id) || 0) >= r.rev) return null; const theirs = r.deleted ? null : r.data, mine = await get(at(r.kind), r.id), fresh = r.kind === 'settings' && !await get('sync', r.id), o = fresh ? null : await get('outbox', r.id), data = o ? merge(o.base, plain(r.kind, mine), theirs) : theirs;
+      if (fresh) set('outbox', r.id, null); if (o) set('outbox', r.id, same(data, theirs) ? null : { ...o, base: theirs, rev: r.rev, n: o.n + 1 }); set('sync', r.id, r.rev); set(at(r.kind), r.id, row(r.kind, r.nb, data, mine?.obj)); return { data };
     }),
     destroy: () => new Promise(ok => { db.close(); const r = indexedDB.deleteDatabase(dbOf(me)); r.onsuccess = r.onerror = r.onblocked = ok; }),
     raw: { keys: s => q(s, 'readonly', x => x.getAllKeys()), get: (s, k) => q(s, 'readonly', x => x.get(k)), clear: async () => { for (const s of ['meta', 'pages', 'assets']) await q(s, 'readwrite', x => x.clear()); }, close: () => db.close() },
   };
   return self;
 }
+async function oldSettings() { try { const b = await idbBackend(), r = (await b.meta()).find(r => r.kind === 'settings'); b.raw.close(); if (r) { S.settings = { ...S.settings, ...r.obj }; await backend.write({ kind: 'settings', id: 'settings', obj: S.settings }); } } catch (e) { console.warn('old settings', e); } }
 // Notebooks written on this device before signing in.
 export async function localBooks() { if (!Sync.account()) return 0; const b = await idbBackend(); try { return (await b.meta()).filter(r => r.kind === 'notebooks').length; } finally { b.raw.close(); } }
 export async function moveLocal() { // copy everything into the account's database, and only then empty the old one
@@ -138,8 +143,9 @@ export async function moveLocal() { // copy everything into the account's databa
 }
 // A change that came from another device. `before` is what this page held when the change was being stored.
 const hooks = {
-  before: async r => { await flush(); return S[r.kind].get(r.id); }, status: () => emit('saving', saving.state),
+  before: async r => { await flush(); return r.kind === 'settings' ? S.settings : S[r.kind].get(r.id); }, status: () => emit('saving', saving.state), keys: () => emit('keys'),
   apply({ kind, id, nb }, before, data) {
+    if (kind === 'settings') { if (!data) return; const late = S.settings !== before; S.settings = { ...S.settings, ...(late ? Sync.merge(shared(before), shared(S.settings), data) : data) }; if (late) saveSettings({}); else emit('settings'); return; }
     if (kind === 'pages' && !loaded.has(nb)) return; const cur = S[kind].get(id), k = kind + ':' + id, open = kind === 'pages' ? d => d && unpackObj(d) : d => d, shut = kind === 'pages' ? p => p ? JSON.parse(packPage(p)) : null : d => d ?? null;
     const late = cur !== before, obj = open(late ? Sync.merge(shut(before), shut(cur), data) : data); // late: edited here in the last moments
     if (obj) S[kind].set(id, obj); else S[kind].delete(id); if (late) { dirty.set(k, { kind, id, obj, nb: (obj || cur)?.nb }); schedule(); }
@@ -194,7 +200,8 @@ export async function boot() {
   const came = await Sync.finishSignIn(), me = Sync.account();
   backend = (window.claude?.use && await cloudBackend()) || await idbBackend(me).catch(e => (console.error(e), memBackend()));
   saving.where = backend.where; saving.temp = !!backend.temp;
-  readMeta(await backend.meta());
+  const rows = await backend.meta(); readMeta(rows);
+  if (me && !rows.some(r => r.kind === 'settings')) await oldSettings(); // signed in just now: keep looking the way it did
   addEventListener('pagehide', flush);
   document.addEventListener('visibilitychange', () => document.hidden ? flush() : refresh());
   if (me && !saving.temp) Sync.begin(backend, hooks);

@@ -13,6 +13,9 @@ create table if not exists public.records (
   updated_at timestamptz not null default now(),
   primary key (user_id, id)
 );
+-- Later versions store more kinds of things, so the check is set again on every run.
+alter table public.records drop constraint if exists records_kind_check;
+alter table public.records add constraint records_kind_check check (kind in ('folders', 'notebooks', 'pages', 'recs', 'decks', 'elems', 'settings'));
 create index if not exists records_user_rev on public.records (user_id, rev);
 create sequence if not exists public.records_rev;
 
@@ -40,6 +43,17 @@ drop policy if exists "add own records" on public.records;
 create policy "add own records" on public.records for insert to authenticated with check (user_id = (select auth.uid()));
 drop policy if exists "change own records" on public.records;
 create policy "change own records" on public.records for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+
+-- AI API keys, only for people who switch this on in the app. One row per person; switching it off deletes the row.
+create table if not exists public.ai_keys (
+  user_id uuid primary key default auth.uid() references auth.users (id) on delete cascade,
+  keys jsonb not null default '{}'::jsonb check (jsonb_typeof(keys) = 'object' and length(keys::text) < 8000)
+);
+alter table public.ai_keys enable row level security;
+revoke all on public.ai_keys from anon, authenticated;
+grant select, insert, update, delete on public.ai_keys to authenticated;
+drop policy if exists "own keys only" on public.ai_keys;
+create policy "own keys only" on public.ai_keys for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
 -- Pictures, PDF pages and recordings: a private bucket with one folder per person.
 insert into storage.buckets (id, name, public, file_size_limit) values ('notemate', 'notemate', false, 52428800) on conflict (id) do update set public = false;

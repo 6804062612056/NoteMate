@@ -3,7 +3,7 @@
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 export const enabled = !window.claude?.use && !!(SUPABASE_URL && SUPABASE_KEY);
-export const status = { state: 'off', left: 0 }; // off, busy, ok, offline, error, signin
+export const status = { state: 'off', left: 0, old: false }; // old: the database lacks a table or kind that this version needs. State: off, busy, ok, offline, error, signin
 const BUCKET = 'notemate', ME = 'nm_account';
 let client = null, local = null, hooks = null, running = null, again = false, timer = 0;
 
@@ -29,9 +29,37 @@ export async function signIn() {
   if (error) throw new Error('เปิดหน้าล็อกอินไม่สำเร็จ ลองอีกครั้ง');
 }
 export async function signOut(forget) {
+  if (lget('nm_keys_todo') === 'off') { await now(); if (lget('nm_keys_todo') === 'off') throw new Error('ยังลบคีย์ออกจากบัญชีไม่สำเร็จ ต่ออินเทอร์เน็ตแล้วลองออกอีกครั้ง'); }
   clearTimeout(timer); hooks = null; await running?.catch(() => {});
   try { await (await sb()).auth.signOut({ scope: 'local' }); } catch (e) { console.warn('sign-out', e); }
+  if (forget) forgetKeys(here()); else forgetKeys(list('nm_keys_got')); // keys kept in the account do not stay behind for the next person
   delete localStorage[ME]; if (forget) await local?.destroy(); location.href = location.pathname;
+}
+
+// ---------- API keys in the account (off until the person switches it on) ----------
+// nm_keys: 'on' while the account keeps keys. nm_keys_todo: names changed here and not sent yet, or 'off'. nm_keys_got: names that came from or went to the account.
+const lget = k => { try { return localStorage[k] || ''; } catch { return ''; } }, lset = (k, v) => { try { if (v) localStorage[k] = v; else delete localStorage[k]; } catch { /* storage is blocked */ } };
+const list = k => { try { const l = JSON.parse(lget(k) || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } }, isKey = k => /^cn_key(_[a-z]+)?$/.test(k), here = () => Object.keys(localStorage).filter(isKey);
+let keysAt = 0;
+export const keysKept = () => !!account() && lget('nm_keys') === 'on';
+export function keepKeys(yes) { lset('nm_keys', yes ? 'on' : ''); lset('nm_keys_todo', yes ? JSON.stringify(here()) : 'off'); return now(); }
+export function keyChanged(name) { if (!keysKept()) return; lset('nm_keys_todo', JSON.stringify([...new Set([...list('nm_keys_todo'), name])])); soon(); }
+const forgetKeys = l => { l.filter(isKey).forEach(k => lset(k, '')); ['nm_keys', 'nm_keys_todo', 'nm_keys_got'].forEach(k => lset(k, '')); };
+async function syncKeys(c, me) {
+  const todo = lget('nm_keys_todo'); if (!todo && Date.now() - keysAt < 60000) return; const t = () => c.from('ai_keys');
+  if (todo === 'off') { must(await t().delete().eq('user_id', me.id)); if (lget('nm_keys_todo') === 'off') lset('nm_keys_todo', ''); lset('nm_keys_got', ''); keysAt = Date.now(); return; }
+  const row = must(await t().select('keys').eq('user_id', me.id))[0], names = list('nm_keys_todo');
+  if (todo) {
+    const keys = { ...row?.keys }; for (const k of names) if (lget(k)) keys[k] = lget(k); else delete keys[k];
+    must(row ? await t().update({ keys }).eq('user_id', me.id) : await t().insert({ keys })); if (lget('nm_keys_todo') !== todo) return soon(); // changed again meanwhile
+    lset('nm_keys_todo', ''); lset('nm_keys', 'on'); fromAccount(keys);
+  } else if (row) { lset('nm_keys', 'on'); fromAccount(row.keys); } else { lset('nm_keys', ''); lset('nm_keys_got', ''); } // switched off on another device; the key typed here stays here
+  keysAt = Date.now();
+}
+function fromAccount(keys) {
+  const got = Object.keys(keys).filter(k => isKey(k) && typeof keys[k] === 'string'), gone = list('nm_keys_got').filter(k => !got.includes(k)); let moved = false;
+  for (const k of got) if (lget(k) !== keys[k]) { lset(k, keys[k]); moved = true; } for (const k of gone) if (lget(k)) { lset(k, ''); moved = true; }
+  lset('nm_keys_got', JSON.stringify(got)); if (moved) hooks?.keys();
 }
 
 // ---------- merging ----------
@@ -79,12 +107,13 @@ async function round() {
   const c = await sb(), me = account(), { data, error } = await c.auth.getSession(); if (error && navigator.onLine === false) throw new Error('network');
   if (error && /fetch|network|load failed/i.test(error.message)) throw error; if (!me || data?.session?.user?.id !== me.id) throw Object.assign(new Error('sign in again'), { signin: true });
   if (status.state !== 'ok') set('busy'); const device = await local.device(); let failed = null;
-  await pull(c, device);
+  await pull(c, device); await local.seed(); let old = false; const dated = e => { if (!['23514', '42P01', 'PGRST205'].includes(e.code)) throw e; old = true; };
+  await syncKeys(c, me).catch(dated);
   // files first, then pages, then the notebooks that list them, so another device never sees a page number before the page
   const rank = { assets: 0, pages: 1 }, todo = (await local.outbox()).sort((a, b) => (rank[a.kind] ?? 2) - (rank[b.kind] ?? 2)); status.left = todo.length; hooks?.status();
-  const work = async list => { const next = async () => { for (let o; hooks && (o = list.shift());) { try { await push(c, me, device, o); } catch (e) { if (e.signin || !e.code) throw e; failed = e; console.warn('not saved', o.id, e); } status.left--; } }; await Promise.all([next(), next(), next(), next()]); };
+  const work = async list => { const next = async () => { for (let o; hooks && (o = list.shift());) { try { await push(c, me, device, o); } catch (e) { if (e.signin || !e.code) throw e; if (o.kind === 'settings' && e.code === '23514') { old = true; continue; } failed = e; console.warn('not saved', o.id, e); } status.left--; } }; await Promise.all([next(), next(), next(), next()]); };
   for (const r of [0, 1, 2]) await work(todo.filter(o => (rank[o.kind] ?? 2) === r));
-  if (failed) throw failed;
+  status.old = old; if (failed) throw failed;
 }
 async function pull(c, device) {
   for (let at = await local.cursor(); hooks;) {

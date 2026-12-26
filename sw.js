@@ -1,6 +1,6 @@
 // Offline copy of the app. Bump V whenever a file changes.
-const V = 'notemate-9', FILES = ['./', 'index.html', 'css/app.css', ...['main', 'store', 'editor', 'ink', 'commands', 'claude', 'chat', 'config', 'sync', 'files', 'ui', 'audio', 'study', 'keys'].map(f => `js/${f}.js`), ...['freehand', 'anthropic', 'supabase', 'pdf', 'pdf.worker'].map(f => `vendor/${f}.js`), 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
-self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
+const V = 'notemate-10', FILES = ['./', 'index.html', 'css/app.css', ...['main', 'store', 'editor', 'ink', 'commands', 'claude', 'chat', 'config', 'sync', 'files', 'ui', 'audio', 'study', 'keys'].map(f => `js/${f}.js`), ...['freehand', 'anthropic', 'supabase', 'pdf', 'pdf.worker'].map(f => `vendor/${f}.js`), 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V && /^(claudenote|notemate)-/.test(x)).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url); if (e.request.method !== 'GET') return;

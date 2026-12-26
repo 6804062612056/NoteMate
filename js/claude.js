@@ -5,6 +5,7 @@ import * as E from './editor.js';
 import { pageBlob } from './files.js';
 import { keysButton } from './keys.js';
 import * as Chat from './chat.js';
+import * as Sync from './sync.js';
 import { h, $, icon, btn, dialog, toast, popover, closePop, menu } from './ui.js';
 
 const rules = who => `You are ${who}, working inside NoteMate, a handwriting notebook app on the person's iPad. You control the whole app through commands: the library, notebooks, pages, everything written on a page, tools, zoom, export, settings, sound recordings, reusable elements and flashcard decks. Do what the person asks by running commands, not by describing steps for them to take.
@@ -26,6 +27,14 @@ const AIS = {
 export const hosted = !!window.claude?.use;
 const ls = (k, v) => { try { if (v === undefined) return localStorage[k] || ''; if (v) localStorage[k] = v; else delete localStorage[k]; } catch { return ''; } };
 const slot = (k, id) => id === 'claude' ? 'cn_' + k : `cn_${k}_${id}`; // Claude keeps the names used before other services were added
+// The choice of service and models goes with the settings; keys never do.
+const PREFS = /^cn_(ai|url_custom|model(_[a-z]+)?)$/, prefs = () => { const o = {}; try { for (const k of Object.keys(localStorage).sort()) if (PREFS.test(k)) o[k] = localStorage[k]; } catch { /* storage is blocked */ } return o; };
+const savePrefs = () => { if (!hosted) saveSettings({ ai: prefs() }); };
+export function adopt() { // after signing in, or when another device changed the choice
+  if (hosted) return; const a = S.settings.ai, had = prefs(); if (!a) { if (Object.keys(had).length) savePrefs(); return; }
+  if (Sync.same(a, had)) return; const was = aiNow(); for (const k of Object.keys(had)) if (!(k in a)) ls(k, ''); for (const k in a) if (PREFS.test(k) && typeof a[k] === 'string') ls(k, a[k]);
+  drawModel(); if (aiNow() !== was) { busy?.abort(); history = []; seen = null; } if (!log.querySelector('.me')) draw();
+}
 const aiNow = () => !hosted && AIS[ls('cn_ai')] ? ls('cn_ai') : 'claude';
 const keyOf = id => ls(slot('key', id));
 const modelOf = id => { const m = ls(slot('model', id)); return id === 'claude' ? AIS.claude.pick[m] ? m : hosted ? 'claude-opus-5-6' : AIS.claude.first : m || AIS[id].first; };
@@ -144,7 +153,7 @@ async function askHosted(text, ui, signal, group, pic) {
 let log, box, go, busy = null, useSel = false, chip, ctx, pics, modelBtn, usePage = true, pic = null, seen = null, blind = null;
 const picBlock = async b => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await b64(b) } });
 function setModel(m, id = aiNow()) { // each service has its own message format, so a change of service starts a new conversation
-  const moved = id !== aiNow(); ls(slot('model', id), m); if (!hosted) ls('cn_ai', id); drawModel();
+  const moved = id !== aiNow(); ls(slot('model', id), m); if (!hosted) ls('cn_ai', id); savePrefs(); drawModel();
   if (moved) { busy?.abort(); history = []; seen = null; draw(); }
 }
 const drawModel = () => { modelBtn.firstChild.textContent = label(aiNow(), modelNow()); };
@@ -166,17 +175,18 @@ export function keyForm() {
   if (hosted) return h('small', null, 'ในหน้านี้ AI ใช้บัญชี claude.ai ที่เปิดอยู่ ไม่ต้องใส่คีย์ ส่วนเวอร์ชันเว็บใส่คีย์ของ Claude, Gemini, DeepSeek, OpenAI หรือเจ้าอื่นได้ที่นี่');
   const box = h('div', { class: 'bookform' });
   const show = (id, said) => {
-    const A = AIS[id], own = id === 'custom', saved = () => keyOf(id) ? 'บันทึกคีย์ไว้ในเครื่องนี้แล้ว' : 'ยังไม่ได้ใส่คีย์';
+    const A = AIS[id], own = id === 'custom', saved = () => !keyOf(id) ? 'ยังไม่ได้ใส่คีย์' : Sync.keysKept() ? 'บันทึกคีย์ไว้ในบัญชีแล้ว' : 'บันทึกคีย์ไว้ในเครื่องนี้แล้ว';
     const out = h('small', { role: 'status' }, said || saved()), text = o => h('input', { autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...o });
     const who = h('select', { id: 'ai-name', onchange: () => { setModel(modelOf(who.value), who.value); show(who.value); } }, Object.entries(AIS).map(([v, a]) => h('option', { value: v, selected: v === id }, a.name + (keyOf(v) ? ' · มีคีย์แล้ว' : ''))));
     const k = text({ id: 'ai-key', type: 'password', placeholder: A.hint, value: keyOf(id) }), url = own && text({ id: 'ai-url', type: 'url', placeholder: 'https://api.example.com/v1', value: ls('cn_url_custom') });
     const ids = [...new Set([...Object.keys(A.pick), modelOf(id), ...known(id)])].filter(Boolean), typed = own && !known(id).length;
     const m = typed ? text({ id: 'ai-model', placeholder: 'ชื่อโมเดล', value: modelOf(id), oninput: () => setModel(m.value.trim(), id) }) : h('select', { id: 'ai-model', onchange: () => setModel(m.value, id) }, ids.map(v => h('option', { value: v, selected: v === modelOf(id) }, [label(id, v), A.pick[v]?.[2]].filter(Boolean).join(' · '))));
     const keep = () => {
-      const v = k.value.trim(), o = owner(v); if (o && o !== id && !own) { ls(slot('key', o), v); if (o === 'claude') client = null; setModel(modelOf(o), o); show(o, `คีย์นี้เป็นของ ${AIS[o].name} จึงเก็บไว้ที่ ${AIS[o].name} ให้แล้ว`); return false; }
-      if (v !== keyOf(id)) { ls(slot('key', id), v); if (!v) ls(slot('list', id), ''); client = null; draw(); out.textContent = v ? saved() : 'ลบคีย์ออกจากเครื่องนี้แล้ว'; } return true;
+      const v = k.value.trim(), o = owner(v); if (o && o !== id && !own) { ls(slot('key', o), v); Sync.keyChanged(slot('key', o)); if (o === 'claude') client = null; setModel(modelOf(o), o); show(o, `คีย์นี้เป็นของ ${AIS[o].name} จึงเก็บไว้ที่ ${AIS[o].name} ให้แล้ว`); return false; }
+      if (v !== keyOf(id)) { ls(slot('key', id), v); Sync.keyChanged(slot('key', id)); if (!v) ls(slot('list', id), ''); client = null; draw(); out.textContent = v ? saved() : 'ลบคีย์แล้ว'; } return true;
     };
-    k.oninput = keep; if (url) url.oninput = () => { ls('cn_url_custom', url.value.trim()); ls('cn_list_custom', ''); };
+    const sw = h('input', { type: 'checkbox', id: 'keep-keys', checked: Sync.keysKept(), onchange: async () => { const yes = sw.checked; out.textContent = 'กำลังบันทึก…'; const st = await Sync.keepKeys(yes); if (!box.isConnected) return; show(id, st !== 'ok' ? 'ยังส่งไม่ได้ จะลองใหม่เมื่อซิงก์ได้' : Sync.status.old ? 'ฐานข้อมูลยังไม่รองรับ ต้องรัน supabase/setup.sql รุ่นใหม่ก่อน' : yes ? 'บันทึกคีย์ไว้ในบัญชีแล้ว' : 'ลบคีย์ออกจากบัญชีแล้ว คีย์ยังอยู่ในเครื่องนี้'); } }), keepRow = h('label', { class: 'check' }, sw, 'จำคีย์ไว้ในบัญชี');
+    k.oninput = keep; if (url) url.oninput = () => { ls('cn_url_custom', url.value.trim()); ls('cn_list_custom', ''); savePrefs(); };
     const test = async () => { // listing models checks the key without spending anything
       if (!keep()) return; if (!keyOf(id)) { out.textContent = 'ใส่คีย์ก่อน'; return; }
       if (own && !/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)([:/]|$)/.test(conn(id).url)) { out.textContent = 'ใส่ที่อยู่ API ที่ขึ้นต้นด้วย https://'; return; } out.textContent = 'กำลังตรวจ…';
@@ -187,8 +197,8 @@ export function keyForm() {
       } catch (e) { console.warn('key check', e.status); out.textContent = id !== 'claude' ? why({ status: 0, ...e, message: e.message, status: e.status ?? 0 }, conn(id)) : e.status === 401 ? 'คีย์ไม่ถูกต้อง' : e.status === 403 || e.status === 404 ? 'คีย์นี้ใช้โมเดลที่เลือกไม่ได้' : e.status ? `ตรวจไม่สำเร็จ (${e.status})` : 'ต่อ Claude API ไม่ได้ ตรวจอินเทอร์เน็ต'; }
     };
     box.replaceChildren(h('label', null, 'ใช้ AI ของ', who), ...(url ? [h('label', null, 'ที่อยู่ API (base URL)', url)] : []), h('label', null, 'API key', k), h('label', null, own ? 'โมเดล' : 'โมเดล (ราคาเข้า / ออก ต่อล้านโทเคน)', m),
-      h('div', { class: 'row' }, h('button', { type: 'button', class: 'sec', onclick: test }, 'ตรวจคีย์'), h('button', { type: 'button', class: 'sec', onclick: () => { k.value = ''; keep(); show(id, 'ลบคีย์ออกจากเครื่องนี้แล้ว'); } }, 'ลบคีย์')), out,
-      h('small', null, A.about ? A.about + ' ' : '', ...(A.site ? ['สร้างคีย์ที่ ', h('a', { href: A.site, target: '_blank', rel: 'noopener' }, new URL(A.site).host), ' และตั้งวงเงินถ้าทำได้ '] : []), `คีย์เก็บในเบราว์เซอร์นี้และส่งไปที่ ${own ? 'ที่อยู่ข้างบน' : A.name} เท่านั้น อย่าใส่บนเครื่องที่ใช้ร่วมกับคนอื่น`));
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'sec', onclick: test }, 'ตรวจคีย์'), h('button', { type: 'button', class: 'sec', onclick: () => { k.value = ''; keep(); show(id, 'ลบคีย์แล้ว'); } }, 'ลบคีย์')), out, ...(Sync.account() ? [keepRow, h('small', null, 'เปิดแล้วคีย์ทุกเจ้าจะตามไปทุกเครื่องที่ล็อกอินบัญชีนี้ ผู้ใช้คนอื่นอ่านไม่ได้ แต่ผู้ดูแลฐานข้อมูลของเว็บนี้เปิดดูได้ ปิดเมื่อไรคีย์จะถูกลบออกจากบัญชี')] : []),
+      h('small', null, A.about ? A.about + ' ' : '', ...(A.site ? ['สร้างคีย์ที่ ', h('a', { href: A.site, target: '_blank', rel: 'noopener' }, new URL(A.site).host), ' และตั้งวงเงินถ้าทำได้ '] : []), `คีย์เก็บในเบราว์เซอร์นี้${Sync.keysKept() ? 'และในบัญชีของคุณ' : ''} ใช้เรียก ${own ? 'ที่อยู่ข้างบน' : A.name} เท่านั้น อย่าใส่บนเครื่องที่ใช้ร่วมกับคนอื่น`));
   };
   show(aiNow()); return box;
 }
@@ -204,6 +214,7 @@ export function mount(el) {
   box.addEventListener('blur', () => scrollTo(0, 0)); on('view', drawCtx); on('nav', drawCtx); on('change', drawCtx);
   el.append(h('header', null, h('h2', null, 'AI'), modelBtn, btn('plus', 'เริ่มแชตใหม่', () => { busy?.abort(); reset(); draw(); }), btn('more', 'ตัวเลือกแผง', e => menu(e.currentTarget, [['swap', S.settings.ai_side === 'left' ? 'ย้ายแผงไปขวา' : 'ย้ายแผงไปซ้าย', () => run('update_settings', { ai_side: S.settings.ai_side === 'left' ? 'right' : 'left' })], ['fit', 'ความกว้างปกติ', () => run('update_settings', { ai_width: 350 })], ['gear', 'ตั้งค่า AI', settings]])), btn('x', 'ปิด', () => toggle(false))), log, chip, ctx, h('div', { class: 'ask' }, pics, box, keysButton(() => box), go), grip(el)); drawCtx();
   box.oninput = () => { box.style.height = 'auto'; box.style.height = Math.min(160, box.scrollHeight) + 'px'; }; box.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover:hover)').matches) { e.preventDefault(); send(); } };
+  on('settings', adopt); on('keys', () => { client = null; if (!log.querySelector('.me')) draw(); });
   on('ask', () => { toggle(true); useSel = true; chip.hidden = false; box.focus(); }); on('nav', () => { if (!log.querySelector('.me')) draw(); });
   if (hosted) window.claude.use('sample').then(async s => { sample = s; limits = await s?.limits().catch(() => null); draw(); }); draw();
 }

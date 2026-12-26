@@ -25,7 +25,7 @@ function drawSide() {
     h('div', { class: 'foot' }, h('p', { id: 'saved' }, savedText()), h('button', { type: 'button', class: 'nav', onclick: prefs }, icon('gear', 22), h('span', null, 'ตั้งค่า'))));
 }
 const savedText = () => saving.temp ? 'บันทึกบนเครื่องนี้ไม่ได้ ข้อมูลจะหายเมื่อปิดหน้า' : ({ saved: 'บันทึกแล้ว', dirty: 'กำลังบันทึก…', error: 'บันทึกไม่สำเร็จ กำลังลองใหม่' })[saving.state] + ' · ' + saving.where + (Sync.account() ? ' · ' + syncText() : '');
-const syncText = () => ({ busy: Sync.status.left ? `กำลังซิงก์ เหลือ ${Sync.status.left} รายการ` : 'กำลังซิงก์', ok: 'ซิงก์แล้ว', offline: 'ออฟไลน์ จะซิงก์เมื่อมีเน็ต', error: 'ซิงก์ไม่สำเร็จ จะลองใหม่', signin: 'ต้องล็อกอินใหม่เพื่อซิงก์' })[Sync.status.state] || '';
+const syncText = () => ({ busy: Sync.status.left ? `กำลังซิงก์ เหลือ ${Sync.status.left} รายการ` : 'กำลังซิงก์', ok: 'ซิงก์แล้ว', offline: 'ออฟไลน์ จะซิงก์เมื่อมีเน็ต', error: 'ซิงก์ไม่สำเร็จ จะลองใหม่', signin: 'ต้องล็อกอินใหม่เพื่อซิงก์' })[Sync.status.state] + (Sync.status.old ? ' แต่ฐานข้อมูลยังเป็นรุ่นเก่า การตั้งค่ากับคีย์จึงยังไม่ตามไปเครื่องอื่น' : '');
 const cover = n => h('div', { class: 'cover k-' + n.cover.k, style: `--c:${n.cover.c};--t:${lum(n.cover.c) > .55 ? '#16181f' : '#fff'}` }, h('b', null, n.name));
 const lum = c => { const v = c.length < 7 ? [...c.slice(1, 4)].map(x => parseInt(x + x, 16)) : [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return (v[0] * .299 + v[1] * .587 + v[2] * .114) / 255; };
 const ago = t => { const d = (Date.now() - t) / 6e4; return d < 1 ? 'เมื่อสักครู่' : d < 60 ? `${d | 0} นาทีก่อน` : d < 1440 ? `${d / 60 | 0} ชม.ก่อน` : new Date(t).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }); };
@@ -69,8 +69,8 @@ function accountForm() {
 }
 async function leave() {
   await flush(); await Sync.now(); const n = Sync.status.left;
-  const v = await dialog('ออกจากระบบ?', h('p', null, n ? `ยังมี ${n} รายการที่ไม่ได้ส่งขึ้นบัญชี ถ้าลบสำเนาในเครื่องตอนนี้ รายการเหล่านั้นจะหาย` : 'สมุดทั้งหมดอยู่ในบัญชีแล้ว ถ้าใช้เครื่องร่วมกับคนอื่น ให้ลบสำเนาในเครื่องนี้ด้วย'), [['ยกเลิก', null], ...(n ? [] : [['ออกและลบสำเนา', 'forget']]), ['ออก เก็บสำเนาไว้', 'keep']]);
-  if (v) await Sync.signOut(v === 'forget');
+  const v = await dialog('ออกจากระบบ?', h('div', null, h('p', null, n ? `ยังมี ${n} รายการที่ไม่ได้ส่งขึ้นบัญชี ถ้าลบสำเนาในเครื่องตอนนี้ รายการเหล่านั้นจะหาย` : 'สมุดทั้งหมดอยู่ในบัญชีแล้ว ถ้าใช้เครื่องร่วมกับคนอื่น ให้ลบสำเนาในเครื่องนี้ด้วย'), Sync.keysKept() && h('p', null, 'คีย์ AI ยังเก็บอยู่ในบัญชี ถ้าจะลบออกด้วย ให้ปิด "จำคีย์ไว้ในบัญชี" ในหน้าตั้งค่าก่อน')), [['ยกเลิก', null], ...(n ? [] : [['ออกและลบสำเนา', 'forget']]), ['ออก เก็บสำเนาไว้', 'keep']]);
+  if (v) await Sync.signOut(v === 'forget').catch(e => toast(e.message));
 }
 async function offerMove() {
   const n = await localBooks().catch(() => 0); if (!n) return;
@@ -139,7 +139,7 @@ async function start() {
   for (const k in act) $('#' + k).onclick = act[k]; for (const b of document.querySelectorAll('.ask-claude')) b.onclick = () => AI.toggle();
   E.mount($('#desk')); AI.mount($('#claude')); look();
   let came = null; try { came = await boot(); } catch (e) { console.error(e); $('#loading').replaceChildren(h('p', null, 'เปิดข้อมูลสมุดไม่ได้ ตรวจอินเทอร์เน็ตแล้วโหลดหน้าใหม่'), h('button', { type: 'button', class: 'pri', onclick: () => location.reload() }, 'โหลดใหม่')); return; }
-  $('#loading').remove(); loadTabs(); look(); drawAll(); if (came === 'new') offerMove(); else if (came) toast(came);
+  $('#loading').remove(); loadTabs(); look(); drawAll(); AI.adopt(); if (came === 'new') offerMove(); else if (came) toast(came);
   let q = 0; const soon = () => { if (!q) q = requestAnimationFrame(() => { q = 0; if (app.view === 'library') drawLibrary(); else { drawTop(); drawPages(); } }); };
   on('nav', () => { closePop(); drawAll(); }); on('change', soon); on('change', ({ kind }) => { if (kind === 'notebooks' && app.view === 'editor' && !S.notebooks.has(app.nb)) library(); }); on('history', () => app.view === 'editor' && drawTop()); on('tool', () => app.view === 'editor' && drawRail()); on('settings', look); on('replay', E.redraw); on('keep', () => D.keep(go)); on('rec', () => $('#mic').setAttribute('aria-pressed', String(!!app.rec))); on('saving', () => { const e = $('#saved'); if (e) e.textContent = savedText(); $('#warn').hidden = saving.state !== 'error'; });
   let pg = -1; const n0 = () => E.curPage()?.id; on('view', () => { drawTop(); if (pg !== app.page) { pg = app.page; $('#pages').querySelectorAll('.th').forEach(t => t.dataset.id === n0() ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current')); } });
@@ -154,5 +154,15 @@ addEventListener('keydown', e => {
   else if (!m) { const t = { p: E.T.last, h: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', v: 'hand', q: 'ask' }[k]; if (t) go('set_tool', { tool: t }); }
 });
 addEventListener('beforeunload', () => { flush(); });
-start();
-if (!window.claude?.use && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(console.warn);
+// Only after start(): a reload while a sign-in is being finished would lose it. (#sw turns this on for tests on localhost.)
+start().finally(() => { if (!window.claude?.use && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hash === '#sw')) installed(); });
+// Works offline from a stored copy, and moves to a new version by itself: at once in the library just after opening, otherwise when the person taps the note.
+async function installed() {
+  const had = !!navigator.serviceWorker.controller, t0 = performance.now(); let told = false;
+  navigator.serviceWorker.addEventListener('controllerchange', async () => {
+    if (!had || told) return; told = true; const swap = async () => { await flush(); location.reload(); };
+    if (performance.now() - t0 < 10000 && app.view === 'library' && !document.querySelector('dialog') && $('#claude').hidden) return swap();
+    document.body.append(h('button', { type: 'button', id: 'newver', onclick: swap }, 'มีเวอร์ชันใหม่ แตะเพื่อเปิด'));
+  });
+  try { const r = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }); let last = Date.now(); document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 300000) { last = Date.now(); r.update().catch(() => {}); } }); } catch (e) { console.warn(e); }
+}
