@@ -9,6 +9,7 @@ export function h(tag, props, ...kids) {
   e.append(...kids.flat(9).filter(k => k != null && k !== false)); return e;
 }
 const P = {
+  user: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4.500 20c.8-3.800 3.700-5.500 7.500-5.500s6.700 1.700 7.500 5.500',
   back: 'M15 5l-7 7 7 7', chev: 'M6 9l6 6 6-6', plus: 'M12 5v14M5 12h14', undo: 'M8 5L4 9l4 4M4 9h10a5 5 0 010 10h-3', redo: 'M16 5l4 4-4 4M20 9H10a5 5 0 000 10h3', more: 'M5 11.6v.8M12 11.6v.8M19 11.6v.8',
   ball: 'M4 20l1.5-5L16 4.5l3.5 3.5L9 18.5 4 20zM14 6.5l3.5 3.5', fountain: 'M12 21L6.5 11 9 3h6l2.5 8L12 21zM12 21v-8M12 13a1.4 1.4 0 100-2.8 1.4 1.4 0 000 2.8z', brush: 'M20 4c-5 2-9 6-10.5 9.5l2 2C15 14 18.5 9 20 4zM9 14c-3 0-3 3-5 5.5 4 .5 7-.5 7.5-3.5', marker: 'M8 13l7.5-8.5 4 4L11 16l-4 .5L8 13zM4 20h9',
   eraser: 'M9 19L4 14l9-9 6.5 6.5L12 19H9zM8.5 9.5l6.5 6.5M12 19h8', lasso: 'M12 5c4.5 0 8 2 8 5s-3.5 5-8 5-8-2-8-5 3.5-5 8-5zM8 14.5c-2 1-1.5 3.5.5 3.5s2 3-1 3.5', shape: 'M4 4h9v9H4zM15.5 20a4.5 4.5 0 100-9 4.5 4.5 0 000 9z',
@@ -41,6 +42,9 @@ export function dialog(title, body, actions) {
     document.body.append(d); d.showModal(); if (touchy()) document.activeElement?.blur();
   });
 }
+// Settings rows: a name and a hint on one side, the control on the other.
+export const line = (name, hint, control, cls = '') => h('label', { class: 'line ' + cls }, h('span', { class: 'what' }, name, hint && h('small', null, hint)), control);
+export const group = (title, ...lines) => h('section', { class: 'group' }, title && h('h3', null, title), h('div', { class: 'lines' }, lines));
 export async function askText(title, value = '', label = 'ชื่อ') { const i = h('input', { id: 'ask-text', value, maxlength: '120', autocomplete: 'off' }); if (!touchy()) setTimeout(() => i.select(), 50); return await dialog(title, h('label', null, label, i), [['ยกเลิก', null], ['ตกลง', true]]) ? i.value.trim() : null; }
 export const confirmBox = (title, text, yes = 'ลบถาวร') => dialog(title, h('p', null, text), [['ยกเลิก', false], [yes, true, 'danger']]);
 export const pick = (accept, multiple) => new Promise(ok => { const i = h('input', { type: 'file', accept, multiple, style: 'display:none' }); document.body.append(i); i.onchange = () => { ok([...i.files]); i.remove(); }; i.oncancel = () => { ok([]); i.remove(); }; i.click(); });

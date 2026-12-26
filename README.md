@@ -38,6 +38,9 @@
 | `js/commands.js` | ทุกคำสั่งของแอป เพิ่มคำสั่งที่นี่แล้ว AI ใช้ได้ทันที |
 | `js/claude.js` | แผง AI หน้าตั้งค่าคีย์ และวงจรคุยกับ AI |
 | `js/chat.js` | เรียก Gemini, DeepSeek, OpenAI และเจ้าอื่นในรูปแบบ Chat Completions |
+| `js/pictures.js` | รูปที่ AI ส่งในแชต: วาดเป็น SVG หรือสร้างด้วย Gemini/OpenAI |
+| `js/preview.js` | ภาพตัวอย่างในหน้าตั้งค่า |
+| `js/md.js` | แสดงคำตอบ AI ที่เป็น Markdown |
 | `js/editor.js` `js/ink.js` | หน้าเขียน การรับปากกา การวาด |
 | `js/store.js` | ข้อมูล undo และการบันทึกในเครื่อง |
 | `js/sync.js` `js/config.js` | ล็อกอิน Google ซิงก์กับ Supabase และรวมการแก้จากหลายเครื่อง |

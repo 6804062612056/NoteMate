@@ -186,7 +186,7 @@ export async function cropLoop(p, loop) {
   const xs = loop.map(q => q[0]), ys = loop.map(q => q[1]), x = Math.max(0, Math.min(...xs) - 14), y = Math.max(0, Math.min(...ys) - 14), X = Math.min(p.w, Math.max(...xs) + 14), Y = Math.min(p.h, Math.max(...ys) + 14), k = Math.min(3, 1300 / Math.max(X - x, Y - y));
   const cv = h('canvas'); cv.width = Math.max(8, (X - x) * k); cv.height = Math.max(8, (Y - y) * k); const c = cv.getContext('2d'); c.scale(k, k); c.translate(-x, -y); K.drawPage(c, p);
   c.beginPath(); c.rect(x - 1, y - 1, X - x + 2, Y - y + 2); loop.forEach((q, i) => i ? c.lineTo(...q) : c.moveTo(...q)); c.closePath(); c.fillStyle = K.isDark(p) ? 'rgba(34,36,43,.8)' : 'rgba(255,255,255,.8)'; c.fill('evenodd');
-  return { blob: await new Promise(r => cv.toBlob(r, 'image/jpeg', .9)), box: { x, y, w: X - x, h: Y - y }, ids: p.items.filter(i => K.inLasso(i.t === 'text' ? { ...i, w: Math.min(i.w, Math.max(...i.text.split('\n').map(l => l.length)) * i.size * .5) } : i, loop)).map(i => i.id) };
+  return { blob: await new Promise(r => cv.toBlob(r, 'image/jpeg', .9)), box: { x, y, w: X - x, h: Y - y }, ids: p.items.filter(i => K.inLasso(i, loop)).map(i => i.id) };
 }
 
 // ---------- text editing ----------

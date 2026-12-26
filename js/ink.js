@@ -56,7 +56,22 @@ export const fontEpoch = { n: 0 };
 export const relayout = items => items.forEach(i => { lays.delete(i); boxes.delete(i); });
 
 // ---------- bounds ----------
-const corners = i => { const h = i.t === 'img' ? i.h : layout(i).h, a = i.rot || 0, cx = i.x + i.w / 2, cy = i.y + h / 2, c = Math.cos(a), s = Math.sin(a); return [[0, 0], [i.w, 0], [i.w, h], [0, h]].map(([x, y]) => { x += i.x - cx; y += i.y - cy; return [cx + x * c - y * s, cy + x * s + y * c]; }); };
+const place = (i, l) => { const h = i.t === 'img' ? i.h : layout(i).h, a = i.rot || 0, cx = i.x + i.w / 2, cy = i.y + h / 2, c = Math.cos(a), s = Math.sin(a); return l.map(([x, y]) => { x += i.x - cx; y += i.y - cy; return [cx + x * c - y * s, cy + x * s + y * c]; }); }; // from the box's own coordinates to the page's
+const corners = i => { const h = i.t === 'img' ? i.h : layout(i).h; return place(i, [[0, 0], [i.w, 0], [i.w, h], [0, h]]); };
+// Where the letters of a text box are: its box often reaches the far edge of the page, long past the words.
+function runs(i) {
+  const L = layout(i); if (L.runs) return L.runs; mctx.font = fontOf(i);
+  return L.runs = L.lines.flatMap((t, k) => { const w = Math.min(i.w, mctx.measureText(t).width); return t.trim() ? [{ x: i.align === 'center' ? (i.w - w) / 2 : i.align === 'right' ? i.w - w : 0, y: k * L.lh, w }] : []; });
+}
+function visible(i) { // like bounds, but only as wide as the words
+  const r = i.t === 'text' ? runs(i) : []; if (!r.length) return bounds(i); const l = Math.min(...r.map(a => a.x)), e = Math.max(...r.map(a => a.x + a.w)), h = layout(i).h, o = place(i, [[l, 0], [e, 0], [e, h], [l, h]]), xs = o.map(q => q[0]), ys = o.map(q => q[1]), x = Math.min(...xs), y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+function samples(i) { // points that a loop must mostly hold to pick the item
+  if (i.t === 'text') { const L = layout(i), r = runs(i); if (r.length) return place(i, r.flatMap(a => [.06, .2, .35, .5, .65, .8, .94].map(k => [a.x + a.w * k, a.y + L.lh * .55]))); }
+  if (['text', 'note', 'img'].includes(i.t)) { const h = i.t === 'img' ? i.h : layout(i).h, n = [.1, .3, .5, .7, .9]; return place(i, n.flatMap(a => n.map(b => [i.w * a, h * b]))); }
+  return outline(i);
+}
 const ellipsePts = p => { const o = []; for (let k = 0; k < 72; k++) { const t = k / 72 * Math.PI * 2, c = Math.cos(t), s = Math.sin(t); o.push([p[0] + (p[2] - p[0]) * c + (p[4] - p[0]) * s, p[1] + (p[3] - p[1]) * c + (p[5] - p[1]) * s]); } return o; };
 export function outline(i) { // sample points that describe the item
   if (i.t === 'stroke') { const o = []; for (let k = 0; k < i.p.length; k += 3) o.push([i.p[k], i.p[k + 1]]); return o; }
@@ -73,7 +88,7 @@ export function bounds(i) {
 }
 export function union(items) {
   let x = 1e9, y = 1e9, X = -1e9, Y = -1e9;
-  for (const i of items) { const b = bounds(i); x = Math.min(x, b.x); y = Math.min(y, b.y); X = Math.max(X, b.x + b.w); Y = Math.max(Y, b.y + b.h); }
+  for (const i of items) { const b = visible(i); x = Math.min(x, b.x); y = Math.min(y, b.y); X = Math.max(X, b.x + b.w); Y = Math.max(Y, b.y + b.h); }
   return { x, y, w: X - x, h: Y - y };
 }
 
@@ -154,7 +169,7 @@ export function hit(i, x, y, r = 6) {
   for (let k = 1; k < o.length; k++) if (segDist(x, y, o[k - 1], o[k]) < R) return true;
   return closed && segDist(x, y, o.at(-1), o[0]) < R;
 }
-export const inLasso = (i, P) => { const o = outline(i); return o.filter(q => inPoly(q[0], q[1], P)).length > o.length * .5; };
+export const inLasso = (i, P) => { const o = samples(i); return o.filter(q => inPoly(q[0], q[1], P)).length > o.length * .5; };
 export const mostlyIn = (i, b) => { const o = outline(i); return o.filter(q => q[0] >= b.x && q[0] <= b.x + b.w && q[1] >= b.y && q[1] <= b.y + b.h).length > o.length * .6; };
 export function isScribble(p) { // a dense zigzag: many turns back and forth in a small space
   let L = 0, best = 0; const b = [1e9, 1e9, -1e9, -1e9];
