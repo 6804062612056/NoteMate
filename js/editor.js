@@ -36,7 +36,7 @@ export function mount(el) {
   addEventListener('pagehide', keepText); document.addEventListener('visibilitychange', () => document.hidden && keepText());
   box = el; base = h('canvas'); live = h('canvas', { class: 'live' }); el.append(base, live);
   bc = base.getContext('2d', { alpha: false }); lc = live.getContext('2d', { desynchronized: true });
-  new ResizeObserver(() => { const r = el.getBoundingClientRect(); if (!r.width) return; const first = !W, was = W; W = r.width; H = r.height; D = Math.min(devicePixelRatio || 1, 2.5); for (const c of [base, live]) { c.width = Math.round(W * D); c.height = Math.round(H * D); } const wide = (side() ? curPage()?.w || maxW : maxW) * V.z; if (first || V.fit || (wide <= was && wide > W)) fit(); clampV(); moved(); paint(); paintLive(); }).observe(el);
+  new ResizeObserver(() => { const r = el.getBoundingClientRect(); if (!r.width) return; const first = !W, was = W; W = r.width; H = r.height; D = Math.min(devicePixelRatio || 1, 2.5); for (const c of [base, live]) { c.width = Math.round(W * D); c.height = Math.round(H * D); } if (side() && xs.length) { const o = V.x - xs[app.page]; relayoutPages(); V.x = xs[app.page] + o; } const wide = (side() ? curPage()?.w || maxW : maxW) * V.z; if (first || V.fit || (wide <= was && wide > W)) fit(); clampV(); moved(); paint(); paintLive(); }).observe(el);
   on('settings', () => { if (flat !== S.settings.scroll && app.view === 'editor' && W) openView(app.page); });
   live.addEventListener('pointerdown', down); live.addEventListener('pointermove', move); live.addEventListener('pointerup', up); live.addEventListener('pointercancel', cancel);
   live.addEventListener('pointerleave', () => { hover = null; liveNeed = true; });
@@ -48,18 +48,20 @@ export function mount(el) {
   document.fonts?.addEventListener?.('loadingdone', () => { S.pages.forEach(p => K.relayout(p.items)); bmp.clear(); redraw(); });
   requestAnimationFrame(loop);
 }
-// Pages sit in one column, or side by side when the person turns pages sideways.
+// Pages sit in one column, or side by side when the person turns pages sideways. Then each page has a screen to itself: it is seen whole, and the next one waits outside.
 let flat = 'vertical'; const side = () => flat === 'horizontal';
 function relayoutPages() {
   flat = S.settings.scroll; tops = []; xs = []; let at = 0; maxW = 0; const n = nbOf(); if (!n) return; const ps = n.pages.map(id => S.pages.get(id) || { w: 1000, h: 1414 });
   for (const p of ps) maxW = Math.max(maxW, p.w);
-  for (const p of ps) { xs.push(side() ? at : (maxW - p.w) / 2); tops.push(side() ? 0 : at); at += side() ? p.w + 60 : p.h + GAP; }
+  for (const p of ps) { const room = side() ? Math.max(p.w + 60, W / whole(p)) : 0; xs.push(side() ? at + (room - p.w) / 2 : (maxW - p.w) / 2); tops.push(side() ? 0 : at); at += side() ? room : p.h + GAP; }
   tops.end = at; app.page = Math.max(0, Math.min(app.page, n.pages.length - 1));
 }
+// The zoom at which a page is seen whole. A tall page on a wide screen would get too small, so that one fills the width.
+function whole(p) { if (!W || !p) return 1; const w = (W - 24) / p.w, all = Math.min(w, (H - 30) / p.h); return Math.min(1.25, all * p.w < W * .6 ? w : all); }
 export function openView(i = 0) { select(null); app.page = i; relayoutPages(); fit(); goTo(i); }
-export function fit() { if (!W || !maxW) return; const pad = Math.max(12, Math.min(90, (W - 700) * .25)); V.z = (W - pad * 2) / maxW; if (V.z > 1.25) V.z = 1.25; V.x = side() ? midX(app.page) : (maxW - W / V.z) / 2; V.fit = true; clampV(); redraw(); emit('view'); }
-const midX = i => xs[i] + (pageAt(i)?.w || 1000) / 2 - W / V.z / 2;
-export function goTo(i) { const n = nbOf(); if (!n) return; anim = vel = null; app.page = Math.max(0, Math.min(i, n.pages.length - 1)); if (side()) V.x = midX(app.page) > xs[app.page] ? xs[app.page] - 30 / V.z : midX(app.page); V.y = tops[app.page] - 14 / V.z; clampV(); redraw(); emit('view'); }
+export function fit() { if (!W || !maxW) return; const pad = Math.max(12, Math.min(90, (W - 700) * .25)); V.z = (W - pad * 2) / maxW; if (V.z > 1.25) V.z = 1.25; if (side()) V.z = whole(curPage()); V.x = side() ? midX(app.page) : (maxW - W / V.z) / 2; V.fit = true; clampV(); redraw(); emit('view'); }
+const midX = (i, z = V.z) => xs[i] + (pageAt(i)?.w || 1000) / 2 - W / z / 2;
+export function goTo(i) { const n = nbOf(); if (!n) return; anim = vel = null; app.page = Math.max(0, Math.min(i, n.pages.length - 1)); if (side() && V.fit) V.z = whole(curPage()); if (side()) V.x = midX(app.page) > xs[app.page] ? xs[app.page] - 30 / V.z : midX(app.page); V.y = tops[app.page] - 14 / V.z; clampV(); redraw(); emit('view'); }
 function clampV() {
   const vw = W / V.z, vh = H / V.z, m = 80 / V.z;
   if (side()) {
@@ -77,18 +79,21 @@ function moved() {
   if (!side()) { const mid = V.y + H / V.z * .4; let i = 0; while (i < tops.length - 1 && tops[i + 1] <= mid) i++; app.page = i; }
   else if (!anim && !panAt && !pinch) app.page = column(V.x + W / V.z / 2); emit('view'); placeBar(); placeText();
 }
-const column = x => { let i = 0; while (i < xs.length - 1 && xs[i + 1] - 30 <= x) i++; return i; };
+const column = x => { let i = 0; while (i < xs.length - 1 && (xs[i] + (pageAt(i)?.w || 1000) + xs[i + 1]) / 2 <= x) i++; return i; };
 // After a sideways drag: turn the page, or settle back on the one in view.
 function snap(from, dx = 0, vx = 0) {
   const p = pageAt(from); if (!p) return; const z = V.z, vw = W / z, m = 30 / z; let i = from;
   if (p.w * z <= W) { if (dx < -W * .16 || vx < -6) i++; else if (dx > W * .16 || vx > 6) i--; }
   else if (V.x + vw > xs[i] + p.w + W * .12 / z) i++; else if (V.x < xs[i] - W * .12 / z) i--;
   i = Math.max(0, Math.min(xs.length - 1, i)); const q = pageAt(i); if (!q) return;
+  const zw = whole(q); if (V.z < zw * .995 || (V.fit && Math.abs(V.z - zw) > .001)) { // smaller than whole springs back to whole
+    app.page = i; V.fit = true; emit('view'); anim = { x: midX(i, zw), y: q.h * zw > H ? -14 / zw : (q.h - H / zw) / 2, z: zw }; if (matchMedia('(prefers-reduced-motion:reduce)').matches) land(); return;
+  }
   const lo = xs[i] - m, hi = xs[i] + q.w - vw + m, x = q.w * z <= W ? midX(i) : i > from ? lo : i < from ? hi : Math.max(lo, Math.min(hi, V.x));
   app.page = i; emit('view'); if (Math.abs(x - V.x) * z < .5 && i === from) return;
   anim = { x, y: i === from ? null : q.h * z > H ? -14 / z : (q.h - H / z) / 2 }; if (matchMedia('(prefers-reduced-motion:reduce)').matches) land();
 }
-function land() { if (!anim) return; V.x = anim.x; if (anim.y != null) V.y = anim.y; anim = null; clampV(); moved(); }
+function land() { if (!anim) return; if (anim.z) V.z = anim.z; V.x = anim.x; if (anim.y != null) V.y = anim.y; anim = null; clampV(); moved(); }
 export const redraw = () => { need = liveNeed = true; };
 
 // ---------- painting ----------
@@ -139,7 +144,9 @@ function paintLive() {
 }
 function loop() {
   if (app.view === 'editor' && W) {
-    if (anim) { const k = .24, dx = anim.x - V.x, dy = anim.y == null ? 0 : anim.y - V.y; if (Math.hypot(dx, dy) * V.z < 1) land(); else { V.x += dx * k; V.y += dy * k; moved(); } }
+    if (anim?.z && Math.abs(anim.z / V.z - 1) > .002) { // the middle of the screen glides, so that the page does not jump sideways while its size changes
+      const k = .24, a = anim, x = V.x + W / V.z / 2, y = V.y + H / V.z / 2; V.z += (a.z - V.z) * k; V.x = x + (a.x + W / a.z / 2 - x) * k - W / V.z / 2; V.y = y + (a.y + H / a.z / 2 - y) * k - H / V.z / 2; moved();
+    } else if (anim) { const k = .24, dx = anim.x - V.x, dy = anim.y == null ? 0 : anim.y - V.y; if (Math.hypot(dx, dy) * V.z < 1) land(); else { V.x += dx * k; V.y += dy * k; moved(); } }
     if (vel) { pan(vel.x, vel.y); vel.x *= .94; vel.y *= .94; if (Math.hypot(vel.x, vel.y) < .4) vel = null; }
     if (need) { need = false; paint(); }
     if (liveNeed) { liveNeed = false; paintLive(); }
@@ -239,6 +246,7 @@ function down(e) {
   if (e.pointerType === 'mouse' && e.button === 1) e.preventDefault();
   if (e.pointerType === 'pen') { penAt = performance.now(); if (!penSeen) { penSeen = true; emit('pen'); } }
   if (e.pointerType === 'touch' && ((act && act.pen) || performance.now() - penAt < 350)) return; // resting palm
+  if (e.pointerType === 'pen') rest();
   commitText(); vel = null; land(); const q = local(e); try { live.setPointerCapture(e.pointerId); } catch { }
   pts.set(e.pointerId, { ...q, type: e.pointerType });
   const touches = [...pts.values()].filter(p => p.type === 'touch');
@@ -246,6 +254,11 @@ function down(e) {
   if (touches.length >= 2) { if (act && !act.pen) abort(); panAt = null; const [a, b] = touches; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, sx: (a.x + b.x) / 2, z: V.z, from: app.page }; return; }
   if (T.tool === 'hand' || !draws(e) || e.button === 1) { panAt = { ...q, t: performance.now(), sx: q.x, sy: q.y, from: app.page }; return; }
   begin(e, q);
+}
+// The pencil comes down while fingers or the palm lie on the screen: from here they are only resting, until they are lifted.
+function rest() {
+  const on = [...pts].filter(([, p]) => p.type === 'touch'); if (!on.length) return; for (const [id] of on) pts.delete(id);
+  if (act && !act.pen) abort(); const was = panAt || pinch; panAt = pinch = tap = vel = null; if (was && side()) { snap(was.from); land(); }
 }
 const press = e => e.pointerType === 'pen' ? Math.max(.08, e.pressure || .5) : null;
 function begin(e, q) {
@@ -268,7 +281,7 @@ function move(e) {
   const o = pts.get(e.pointerId); if (!o) return; let px = q.x - o.x, py = q.y - o.y; o.x = q.x; o.y = q.y; if (tap) tap.d += Math.hypot(px, py);
   if (pinch) { const [a, b] = [...pts.values()].filter(p => p.type === 'touch'); if (!b) return; const d = Math.hypot(a.x - b.x, a.y - b.y), x = (a.x + b.x) / 2, y = (a.y + b.y) / 2; if (tap && tap.d < 14) return; pan(x - pinch.x, y - pinch.y); zoomAt(V.z * d / pinch.d, x, y); pinch = { ...pinch, d, x, y }; return; }
   if (panAt) { const t = performance.now(), dt = Math.max(8, t - panAt.t), dX = q.x - panAt.sx, dY = q.y - panAt.sy;
-    if (side() && (curPage()?.w || 0) * V.z <= W) { if (!panAt.ax && Math.hypot(dX, dY) > 8) panAt.ax = Math.abs(dX) > Math.abs(dY) ? 'x' : 'y'; if (panAt.ax !== 'x') px = 0; if (panAt.ax !== 'y') py = 0; } // one direction at a time, so pages do not wobble
+    if (side() && (curPage()?.w || 0) * V.z <= W) { if (!panAt.ax && Math.hypot(dX, dY) > 8) panAt.ax = Math.abs(dX) > Math.abs(dY) || (curPage()?.h || 0) * V.z <= H - 28 ? 'x' : 'y'; if (panAt.ax !== 'x') px = 0; if (panAt.ax !== 'y') py = 0; } // one direction at a time, so pages do not wobble
     pan(px, py); panAt = { ...panAt, x: q.x, y: q.y, t, vx: px / dt * 16, vy: py / dt * 16 }; return; }
   if (!act || act.id !== e.pointerId) return;
   if (act.pen) penAt = performance.now();
