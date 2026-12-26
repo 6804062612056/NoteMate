@@ -121,6 +121,23 @@ export function drawItem(c, i, dark) {
   }
   c.restore();
 }
+export const isLine = i => i.t === 'stroke' || i.t === 'shape' || i.t === 'tape';
+// A thin edge that follows the lines themselves: draw them wide, then clear all but the rim. Lines that cross share one edge.
+export function halo(c, items, gap, rim, color) {
+  c.save(); c.lineJoin = c.lineCap = 'round'; c.setLineDash([]); c.strokeStyle = c.fillStyle = color;
+  for (const g of [gap + rim, gap]) {
+    for (const i of items) {
+      const o = outline(i), closed = i.t === 'shape' && (i.k === 'poly' || i.k === 'ellipse');
+      c.lineWidth = (i.w || 0) * (i.t === 'stroke' && i.pen !== 'marker' ? (PENS[i.pen] || PENS.ball).k : 1) + g * 2;
+      c.beginPath(); o.forEach((q, k) => k ? c.lineTo(...q) : c.moveTo(...q)); if (o.length === 1) c.lineTo(...o[0]);
+      if (closed) { c.closePath(); c.fill(); }
+      if (i.t === 'shape' && i.k === 'arrow') { const [a, b] = [o.at(-2), o.at(-1)], t = Math.atan2(b[1] - a[1], b[0] - a[0]), r = 8 + i.w * 3; c.moveTo(b[0] - r * Math.cos(t - .5), b[1] - r * Math.sin(t - .5)); c.lineTo(...b); c.lineTo(b[0] - r * Math.cos(t + .5), b[1] - r * Math.sin(t + .5)); }
+      c.stroke();
+    }
+    c.globalCompositeOperation = 'destination-out';
+  }
+  c.restore();
+}
 export const isDark = p => p.paper.color === 'dark';
 export function drawPaper(c, p) {
   const { w, h } = p, dark = isDark(p), k = p.paper.kind;

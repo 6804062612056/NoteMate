@@ -124,8 +124,9 @@ function paintLive() {
   if (sel) {
     const p = at(sel.pid); if (p) {
       const items = p.items.filter(i => sel.ids.has(i.id)), show = xf ? items.map(i => K.transform(i, xf)) : items;
+      const lines = show.filter(K.isLine), rest = show.filter(i => !K.isLine(i)); K.halo(lc, lines, 3 / V.z, 1.5 / V.z, '#2447f9'); // lines get an edge that follows them, the rest a box
       if (xf) for (const i of show) K.drawItem(lc, i, K.isDark(p));
-      const b = K.union(show), m = 8 / V.z, r = 7 / V.z; lc.strokeStyle = '#2447f9'; lc.lineWidth = 1.6 / V.z; lc.setLineDash([6 / V.z, 4 / V.z]); lc.strokeRect(b.x - m, b.y - m, b.w + m * 2, b.h + m * 2); lc.setLineDash([]);
+      const b = K.union(show), m = 8 / V.z, r = 7 / V.z; lc.strokeStyle = '#2447f9'; lc.lineWidth = 1.6 / V.z; lc.setLineDash([6 / V.z, 4 / V.z]); if (rest.length) { const e = K.union(rest); lc.strokeRect(e.x - m, e.y - m, e.w + m * 2, e.h + m * 2); } lc.setLineDash([]);
       lc.fillStyle = '#fff'; for (const q of handles(b)) { lc.beginPath(); lc.arc(q.x, q.y, r, 0, 7); lc.fill(); lc.stroke(); }
     }
   }
