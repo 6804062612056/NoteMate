@@ -2,7 +2,7 @@
 import * as Sync from './sync.js';
 import { isPdf, drawPdf, dropped } from './pdfs.js';
 export const uid = p => p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-export const S = { folders: new Map(), notebooks: new Map(), pages: new Map(), recs: new Map(), decks: new Map(), elems: new Map(), settings: { finger: 'auto', bar: 'top', theme: 'auto', scroll: 'vertical', ai_side: 'right', ai_width: 350, scribble: 'off' } };
+export const S = { folders: new Map(), notebooks: new Map(), pages: new Map(), recs: new Map(), decks: new Map(), elems: new Map(), settings: { finger: 'auto', bar: 'top', theme: 'auto', scroll: 'vertical', ai_side: 'right', ai_width: 350, scribble: 'off', covers: 'page' } };
 export const app = { view: 'library', nb: null, page: 0, tabs: [], filter: { kind: 'all' } };
 
 const subs = {};
