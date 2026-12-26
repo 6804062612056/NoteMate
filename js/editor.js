@@ -7,6 +7,8 @@ import { keysButton } from './keys.js';
 export const COLORS = ['#16181f', '#2447f9', '#e0312f', '#0c8a5b', '#f08a00', '#8a3ffc', '#7a7f8c', '#ffffff'];
 export const MARKS = ['#ffe44d', '#9cf09a', '#8fd8ff', '#ffb0d0', '#ffc27a', '#d5bcff'];
 export const NOTES = ['#ffe066', '#b9f0c8', '#bfe3ff', '#ffc9dc', '#ffffff'];
+// The person's own colours, chosen in the chat with the AI, else the ones above. kind: pen, marker or note
+export const colorsOf = kind => { const l = S.settings['colors_' + kind]; return Array.isArray(l) && l.length ? l : { pen: COLORS, marker: MARKS, note: NOTES }[kind]; };
 export const TOOLS = { hand: 'เลื่อน', ball: 'ปากกาลูกลื่น', fountain: 'ปากกาหมึกซึม', brush: 'พู่กัน', marker: 'ไฮไลต์', eraser: 'ยางลบ', lasso: 'เลือก', shape: 'รูปทรง', text: 'ข้อความ', note: 'โน้ตแปะ', tape: 'เทปปิดคำตอบ', ask: 'วงถาม AI', laser: 'เลเซอร์' };
 export const T = {
   tool: 'fountain', last: 'fountain',
@@ -22,6 +24,9 @@ export function setTool(name, opts) {
   T.tool = name; if (opts) T[name] = { ...T[name], ...opts }; if (name !== 'lasso') select(null);
   try { localStorage.cn_tools = JSON.stringify(T); } catch { } emit('tool');
 }
+
+// Sets a tool up without picking it.
+export function tune(name, opts) { if (!TOOLS[name]) throw new Error('ไม่รู้จักเครื่องมือ ' + name); T[name] = { ...T[name], ...opts }; try { localStorage.cn_tools = JSON.stringify(T); } catch { } emit('tool'); }
 
 const GAP = 26, V = { x: 0, y: 0, z: 1 };
 let base, live, bc, lc, box, W = 0, H = 0, D = 1, moving = false, tops = [], xs = [], anim = null, maxW = 1000, need = true, liveNeed = false, settle = 0, penSeen = false, penAt = 0;
@@ -158,6 +163,7 @@ function loop() {
       const k = .24, a = anim, x = V.x + W / V.z / 2, y = V.y + H / V.z / 2; V.z += (a.z - V.z) * k; V.x = x + (a.x + W / a.z / 2 - x) * k - W / V.z / 2; V.y = y + (a.y + H / a.z / 2 - y) * k - H / V.z / 2; moved();
     } else if (anim) { const k = .24, dx = anim.x - V.x, dy = anim.y == null ? 0 : anim.y - V.y; if (Math.hypot(dx, dy) * V.z < 1) land(); else { V.x += dx * k; V.y += dy * k; moved(); } }
     if (vel) { pan(vel.x, vel.y); vel.x *= .94; vel.y *= .94; if (Math.hypot(vel.x, vel.y) < .4) vel = null; }
+    edge();
     if (need) { need = false; paint(); }
     if (liveNeed) { liveNeed = false; paintLive(); }
   }
@@ -182,6 +188,24 @@ export function paste(items = clip, d = 30) {
 export const middle = p => { const i = nbOf()?.pages.indexOf(p.id); return i === app.page ? { x: Math.max(80, Math.min(p.w - 80, V.x + W / V.z / 2 - xs[i])), y: Math.max(80, Math.min(p.h - 80, V.y + H / V.z / 2 - tops[i])) } : { x: p.w / 2, y: p.h / 3 }; };
 export const hasClip = () => !!clip;
 const mapSel = (label, f) => { const s = sel; if (s) tx(label, () => setItems(s.pid, S.pages.get(s.pid).items.map(i => s.ids.has(i.id) ? f(i) : i))); };
+// What was dragged belongs to the page its middle is dropped on. In the space between pages it stays with the page it came from.
+function dropSel(t) {
+  const s = sel, from = nbOf().pages.indexOf(s.pid), moved = selected().map(i => K.transform(i, t)); if (from < 0 || !moved.length) return;
+  const b = K.union(moved), X = xs[from] + b.x + b.w / 2, Y = tops[from] + b.y + b.h / 2, to = nbOf().pages.findIndex((id, i) => { const p = S.pages.get(id); return p && X >= xs[i] && X <= xs[i] + p.w && Y >= tops[i] && Y <= tops[i] + p.h; });
+  if (to < 0 || to === from) return mapSel('ย้าย', i => K.transform(i, t));
+  const pid = nbOf().pages[to], d = { dx: xs[from] - xs[to], dy: tops[from] - tops[to] }, ids = [...s.ids];
+  tx('ย้ายไปอีกหน้า', () => { setItems(s.pid, S.pages.get(s.pid).items.filter(i => !s.ids.has(i.id))); setItems(pid, [...S.pages.get(pid).items, ...moved.map(i => K.transform(i, d))]); }); select(ids, pid);
+}
+// Holding what is dragged at the edge of the screen brings the next page.
+let edgeAt = 0, edgeT = 0;
+function edge() {
+  if (act?.grab !== 'move' || !act.q) return; const q = act.q, m = 44, far = Math.hypot(q.x - act.q0.x, q.y - act.q0.y) > 12, u = v => v < m ? -1 : 0, sx = u(q.x) || -u(W - q.x), sy = u(q.y) || -u(H - q.y), now = performance.now(), dt = now - edgeT, step = (dt > 100 ? 16 : dt) * .54; edgeT = now; if (!far) return; // by time, so that a 120 Hz screen is not twice as fast
+  if (side()) {
+    if (!sx) edgeAt = 0; else if (!edgeAt) edgeAt = now; else if (now - edgeAt > 550 && !anim) { edgeAt = now + 350; const i = app.page + sx; if (pageAt(i)) { app.page = i; anim = { x: midX(i), y: null }; emit('view'); } }
+    if (sy) pan(0, -sy * step);
+  } else if (sy) pan(0, -sy * step);
+  const w = world(q, act.pid); if (w) { xf = { dx: w.x - act.sx, dy: w.y - act.sy }; liveNeed = true; }
+}
 let bar;
 function placeBar() {
   if (!bar) box.append(bar = h('div', { id: 'selbar', hidden: true }));
@@ -189,7 +213,7 @@ function placeBar() {
   if (bar.for !== sel) {
     bar.for = sel; const one = selected().length === 1 && ['text', 'note'].includes(selected()[0].t);
     bar.replaceChildren(one ? btn('text', 'แก้ข้อความ', () => editText(selected()[0], sel.pid)) : '',
-      btn('claude', 'ถาม AI เรื่องที่เลือก', () => emit('ask')), btn('ball', 'เปลี่ยนสี', e => popover(e.currentTarget, h('div', { class: 'sw' }, [...COLORS, ...MARKS].map(c => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': c, onclick: () => mapSel('เปลี่ยนสี', i => i.t === 'img' ? i : { ...i, c }) }))))),
+      btn('claude', 'ถาม AI เรื่องที่เลือก', () => emit('ask')), btn('ball', 'เปลี่ยนสี', e => popover(e.currentTarget, h('div', { class: 'sw' }, [...colorsOf('pen'), ...colorsOf('marker')].map(c => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': c, onclick: () => mapSel('เปลี่ยนสี', i => i.t === 'img' ? i : { ...i, c }) }))))),
       btn('copy', 'ทำซ้ำ', () => paste(selected(), 24)), btn('cut', 'ตัด', () => copySel(true)), btn('trash', 'ลบ', removeSel),
       btn('more', 'เพิ่มเติม', e => menu(e.currentTarget, [['copy', 'คัดลอก', () => copySel()], ['star', 'เก็บเป็นชิ้นส่วน', () => emit('keep')], ['front', 'ไว้หน้าสุด', () => { const s = sel, p = S.pages.get(s.pid); tx('จัดลำดับ', () => setItems(s.pid, [...p.items.filter(i => !s.ids.has(i.id)), ...p.items.filter(i => s.ids.has(i.id))])); }], ['pages', 'ไว้หลังสุด', () => { const s = sel, p = S.pages.get(s.pid); tx('จัดลำดับ', () => setItems(s.pid, [...p.items.filter(i => s.ids.has(i.id)), ...p.items.filter(i => !s.ids.has(i.id))])); }]])));
   }
@@ -222,7 +246,7 @@ export function editText(it, pid) {
 function textBar() {
   const b = h('div', { id: 'textbar', role: 'toolbar', 'aria-label': 'จัดข้อความ' }), set = o => { const t = textEd; t.it = { ...t.it, ...o }; Object.assign(t.ta.style, { font: `${t.it.b ? 700 : 400} ${t.it.size}px/1.5 ${K.FONTS[t.it.font] || K.FONTS.sans}`, color: t.it.c }); grow(); saveSoon(); };
   b.append(keysButton(() => textEd.ta), h('button', { type: 'button', class: 'ib', 'aria-label': 'ตัวเล็กลง', onclick: () => set({ size: Math.max(10, textEd.it.size - 4) }) }, 'ก−'), h('button', { type: 'button', class: 'ib', 'aria-label': 'ตัวใหญ่ขึ้น', onclick: () => set({ size: Math.min(160, textEd.it.size + 4) }) }, 'ก+'), h('button', { type: 'button', class: 'ib', 'aria-label': 'ตัวหนา', onclick: () => set({ b: !textEd.it.b }) }, h('b', null, 'ห')),
-    ...COLORS.slice(0, 4).map(c => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': 'สี ' + c, onclick: () => set({ c }) })), btn('done', 'เสร็จ', () => commitText()));
+    ...colorsOf('pen').slice(0, 4).map(c => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': 'สี ' + c, onclick: () => set({ c }) })), btn('done', 'เสร็จ', () => commitText()));
   b.addEventListener('pointerdown', e => e.preventDefault()); b.addEventListener('mousedown', e => e.preventDefault()); box.append(b); return b;
 }
 function grow() { const { ta, it } = textEd; ta.style.height = '0'; ta.style.height = Math.max(ta.scrollHeight, it.t === 'note' ? it.h || 160 : 0) + 'px'; }
@@ -303,7 +327,7 @@ function drag(e, q, shift) {
   const { x, y } = world(q, act.pid), a = act;
   if (a.grab) {
     const b = a.b, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-    if (a.grab === 'move') xf = { dx: x - a.sx, dy: y - a.sy };
+    a.q = q; if (a.grab === 'move') xf = { dx: x - a.sx, dy: y - a.sy };
     else if (a.grab === 'scale') xf = { k: Math.max(.08, Math.hypot(x - b.x, y - b.y) / Math.hypot(b.w, b.h || 1)), ox: b.x, oy: b.y };
     else { let r = Math.atan2(y - cy, x - cx) + Math.PI / 2; const s = Math.PI / 12, n = Math.round(r / s) * s; if (Math.abs(r - n) < .05) r = n; xf = { a: r, ox: cx, oy: cy }; }
   } else if (a.item?.t === 'stroke') {
@@ -339,7 +363,7 @@ function up(e) {
   const a = act, p = S.pages.get(a.pid); act = null; liveNeed = true;
   // a closed loop ends where it began, so for loops look at how far the line ever went
   const still = a.lasso ? a.lasso.every(w => Math.hypot(w[0] - a.sx, w[1] - a.sy) * V.z < 8) : Math.hypot(q.x - a.q0.x, q.y - a.q0.y) < 6;
-  if (a.grab) { const t = xf; xf = null; need = true; if (t && (t.dx || t.dy || t.k || t.a)) mapSel(a.grab === 'move' ? 'ย้าย' : 'ปรับขนาด', i => K.transform(i, t)); placeBar(); return; }
+  if (a.grab) { const t = xf; xf = null; need = true; if (t && (t.dx || t.dy || t.k || t.a)) { if (a.grab === 'move') dropSel(t); else mapSel('ปรับขนาด', i => K.transform(i, t)); } edgeAt = 0; if (side()) moved(); placeBar(); return; }
   if (a.item) {
     let it = a.item; if (it.t === 'stroke') { const f = a.f, n = it.p.length; if (!a.snapped && Math.hypot(f.rx - it.p[n - 3], f.ry - it.p[n - 2]) > .05) it = { ...it, p: [...it.p, K.two(f.rx), K.two(f.ry), it.p[n - 1]] }; if (it.p.length === 3) it.p.push(it.p[0] + .4, it.p[1] + .4, it.p[2]); } else if (still && !a.snapped) return it.t === 'tape' ? tapAt(q) : undefined;
     if (it.t === 'stroke' && it.pen !== 'marker' && S.settings.scribble === 'on' && K.isScribble(it.p)) { const b = K.bounds(it), gone = new Set(p.items.filter(i => (i.t === 'stroke' || i.t === 'shape') && K.mostlyIn(i, b)).map(i => i.id)); if (gone.size) return tx('ขีดฆ่าเพื่อลบ', () => setItems(a.pid, p.items.filter(i => !gone.has(i.id)))); }

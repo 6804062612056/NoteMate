@@ -2,7 +2,7 @@
 import { S, app, on, emit, put, boot, flush, saving, undo, redo, canUndo, canRedo, saveSettings, localBooks, moveLocal, image, resend } from './store.js';
 import * as E from './editor.js';
 import * as K from './ink.js';
-import { C, run, library, importFiles, loadTabs, COVER_COLORS } from './commands.js';
+import { C, ext, run, library, importFiles, loadTabs, COVER_COLORS } from './commands.js';
 import * as AI from './claude.js';
 import * as Sync from './sync.js';
 import * as Drive from './drive.js';
@@ -136,7 +136,7 @@ function drawRail() {
   $('#rail').replaceChildren(h('div', { class: 'tools' }, order.map(n => btn(n, E.TOOLS[n], e => { const again = T.tool === n; go('set_tool', { tool: n }); if (again) options($(`#rail [data-t=${n}]`), n); }, { 'aria-pressed': String(T.tool === n), 'data-t': n })), btn('img', 'แทรกรูป', async () => { const [f] = await pick('image/*'); if (f) E.insertImage(f).catch(e => toast(e.message)); }), btn('elems', 'ชิ้นส่วน', e => D.shelf(e.currentTarget, go))),
     t.c || t.bg || W ? h('div', { class: 'quick' }, t.c || t.bg ? palette(T.tool).slice(0, 5).map(c => dot(c, T.tool)) : null, W ? W.map(w => h('button', { type: 'button', class: 'wd', 'aria-label': 'ขนาด ' + w, 'aria-pressed': String(t.w === w), onclick: () => go('set_tool', { tool: T.tool, width: w }) }, h('i', { style: `--w:${4 + W.indexOf(w) * 6}px` }))) : null) : '');
 }
-const palette = n => n === 'marker' ? E.MARKS : n === 'note' ? E.NOTES : n === 'tape' ? ['#f2a900', '#e0312f', '#2447f9', '#0c8a5b', '#16181f'] : [...new Set([E.T[n].c, ...E.COLORS])];
+const palette = n => n === 'marker' || n === 'note' ? E.colorsOf(n) : n === 'tape' ? ['#f2a900', '#e0312f', '#2447f9', '#0c8a5b', '#16181f'] : [...new Set([E.T[n].c, ...E.colorsOf('pen')])];
 const dot = (c, n) => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': 'สี ' + c, 'aria-pressed': String((E.T[n].c || E.T[n].bg) === c), onclick: () => go('set_tool', { tool: n, color: c }) });
 function options(at, n) {
   const t = E.T[n], set = (k, v) => { E.setTool(n, { [k]: v }); closePop(); options($(`#rail [data-t=${n}]`), n); }, seg = (k, l) => h('div', { class: 'seg' }, l.map(([v, x]) => h('button', { type: 'button', 'aria-pressed': String(t[k] === v), onclick: () => set(k, v) }, x)));
@@ -184,13 +184,16 @@ async function start() {
   let st; $('#find').oninput = e => { query = e.target.value.trim(); hits = null; drawLibrary(); clearTimeout(st); const q = query; if (q) st = setTimeout(async () => { const r = await go('search', { query: q }); if (q === query) { hits = r?.results || []; drawLibrary(); } }, 350); };
   const act = { back: () => library(), 'tab-add': () => library(), search: e => findIn(e.currentTarget), undo: () => go('undo'), redo: () => go('redo'), add: e => addMenu(e.currentTarget), mark: () => go('update_page', { bookmark: !E.curPage().mark }), more: e => moreMenu(e.currentTarget), list: () => togglePages(), zoom: () => go('set_zoom', { zoom: 0 }), prev: () => go('go_to_page', { page: Math.max(1, app.page) }), next: () => go('go_to_page', { page: app.page + 2 }) };
   for (const k in act) $('#' + k).onclick = act[k]; for (const b of document.querySelectorAll('.ask-claude')) b.onclick = () => AI.toggle();
+  ext.version = VERSION; ext.update = async () => { if (swap) return true; if (!seek) throw new Error('Updates cannot be checked here'); return !!await seek(); };
+  ext.sort = by => { if (by) { sort = by; $('#sort').value = by; if (app.view === 'library') drawLibrary(); } return sort; };
+  ext.panel = (panel, t, open) => { if (panel === 'pages') togglePages(open); else if (panel === 'chat') AI.toggle(open); else if (!document.querySelector('dialog')) prefs({ account: 'me', ai: 'ai', writing: 'write', look: 'look', data: 'data' }[t] || 'write'); };
   E.mount($('#desk')); AI.mount($('#claude')); look();
   let came = null; try { came = await boot(); } catch (e) { console.error(e); $('#loading').replaceChildren(h('p', null, 'เปิดข้อมูลสมุดไม่ได้ ตรวจอินเทอร์เน็ตแล้วโหลดหน้าใหม่'), h('button', { type: 'button', class: 'pri', onclick: () => location.reload() }, 'โหลดใหม่')); return; }
   $('#loading').remove(); loadTabs(); look(); drawAll(); AI.adopt(); startDrive();
   guard(came === 'new' ? '' : came, () => { if (came && came !== 'new') toast(came); if (Sync.account()) offerMove(); });
   on('image', id => { for (const t of document.querySelectorAll('#pages .th')) { const p = t.seen && S.pages.get(t.dataset.id); if (p?.bg === id && !thumbs.get(p.id)?.ok) { io.unobserve(t); io.observe(t); } } }); // a page of the list whose background was not there yet
   let q = 0; const soon = () => { if (!q) q = requestAnimationFrame(() => { q = 0; if (app.view === 'library') drawLibrary(); else { drawTop(); drawPages(); } }); };
-  on('nav', () => { closePop(); drawAll(); }); on('change', soon); on('change', ({ kind }) => { if (kind === 'notebooks' && app.view === 'editor' && !S.notebooks.has(app.nb)) library(); }); on('history', () => app.view === 'editor' && drawTop()); on('tool', () => app.view === 'editor' && drawRail()); on('settings', look); on('prefs', k => { if (!document.querySelector('.prefs')) prefs(k); }); on('keep', () => D.keep(go)); on('saving', () => { const e = $('#saved'); if (e) e.textContent = savedText(); $('#warn').hidden = saving.state !== 'error'; });
+  on('nav', () => { closePop(); drawAll(); }); on('change', soon); on('change', ({ kind }) => { if (kind === 'notebooks' && app.view === 'editor' && !S.notebooks.has(app.nb)) library(); }); on('history', () => app.view === 'editor' && drawTop()); on('tool', () => app.view === 'editor' && drawRail()); on('settings', look); on('settings', () => app.view === 'editor' && drawRail()); on('prefs', k => { if (!document.querySelector('.prefs')) prefs(k); }); on('keep', () => D.keep(go)); on('saving', () => { const e = $('#saved'); if (e) e.textContent = savedText(); $('#warn').hidden = saving.state !== 'error'; });
   let pg = -1; const n0 = () => E.curPage()?.id; on('view', () => { drawTop(); if (pg !== app.page) { pg = app.page; $('#pages').querySelectorAll('.th').forEach(t => t.dataset.id === n0() ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current')); } });
   on('pen', () => S.settings.finger === 'auto' && toast('พบ Apple Pencil แล้ว จากนี้นิ้วใช้เลื่อนหน้า'));
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', look); document.fonts?.addEventListener?.('loadingdone', () => { epoch++; });
@@ -203,7 +206,7 @@ addEventListener('keydown', e => {
   else if (!m) { const t = { p: E.T.last, h: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', v: 'hand', q: 'ask' }[k]; if (t) go('set_tool', { tool: t }); }
 });
 addEventListener('beforeunload', () => { flush(); });
-const VERSION = '13.13'; // the version that is running, shown in the settings. The same number as V in sw.js
+const VERSION = '13.14'; // the version that is running, shown in the settings. The same number as V in sw.js
 let swap = null, seek = null; // swap: opens the new version that is ready. seek: asks the site for one
 function versionRow() {
   const b = h('button', { type: 'button', class: 'sec', onclick: async () => {
