@@ -77,6 +77,7 @@ function accountForm() {
 }
 const driveText = () => { const n = Drive.status.left, k = Sync.status.files, w = [k && `เหลือ ${k} ไฟล์`, n && `เหลือ ${n} เล่ม`].filter(Boolean).join(' '); return ({ off: 'เก็บรูป PDF และไฟล์สำรองของทุกสมุดไว้ใน Drive ของคุณเอง', wait: `จะส่งหลังหยุดเขียน 30 วินาที ${w}`, busy: `กำลังส่ง ${w}`, ok: k ? `กำลังส่ง ${w}` : 'ทุกสมุดอยู่ใน Drive แล้ว', expired: `Google ให้สิทธิ์ครั้งละราว 1 ชั่วโมง กดเชื่อมใหม่เพื่อส่งต่อ ${w}`, scope: 'ยังไม่ได้รับอนุญาต กดเชื่อมใหม่แล้วติ๊กช่อง Google Drive', noapi: 'โปรเจกต์ Google Cloud ยังไม่ได้เปิด Google Drive API', quota: 'พื้นที่ใน Google Drive เต็ม', offline: 'ออฟไลน์ จะส่งเมื่อมีเน็ต', error: 'ส่งไม่สำเร็จ จะลองใหม่เอง' })[Drive.status.state].trim(); };
 const linkDrive = async () => { E.commitText(); await flush(); Sync.signIn(true).catch(e => toast(e.message)); };
+on('linkdrive', linkDrive);
 function driveForm() {
   const b = (t, f, c = 'sec') => h('button', { type: 'button', class: c, onclick: f }, t), l = (t, hint, c) => h('div', { class: 'line' }, h('span', { class: 'what' }, t, hint), c), off = !Drive.on(), stale = ['expired', 'scope'].includes(Drive.status.state);
   return group('Google Drive', l(off ? 'เก็บลง Google Drive' : 'โฟลเดอร์ NoteMate', h('small', { role: 'status', id: 'drive-say' }, driveText()), off ? b('เชื่อม Drive', linkDrive, 'pri') : stale ? b('เชื่อมใหม่', linkDrive, 'pri') : b('ส่งตอนนี้', () => { Sync.retryFiles(); Talks.now(); Drive.now(true); })),
@@ -221,7 +222,7 @@ addEventListener('keydown', e => {
   else if (!m) { const t = { p: E.T.last, h: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', v: 'hand', q: 'ask' }[k]; if (t) go('set_tool', { tool: t }); }
 });
 addEventListener('beforeunload', () => { flush(); });
-const VERSION = '13.16'; // the version that is running, shown in the settings. The same number as V in sw.js
+const VERSION = '13.17'; // the version that is running, shown in the settings. The same number as V in sw.js
 let swap = null, seek = null; // swap: opens the new version that is ready. seek: asks the site for one
 function versionRow() {
   const b = h('button', { type: 'button', class: 'sec', onclick: async () => {

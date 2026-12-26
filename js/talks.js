@@ -6,6 +6,7 @@ import * as Drive from './drive.js';
 import { emit, uid } from './store.js';
 
 let db = null, name = '', timer = 0, running = null, again = false, slow = 30000, looked = 0;
+export const state = { code: '' }; // why the last try to reach Drive failed
 const dropped = new Set(); // deleted during this visit: an answer that is still being written must not bring it back
 
 
@@ -44,12 +45,13 @@ function check(j) {
 }
 
 // ---------- Drive ----------
+export const look = () => { if (db && !document.hidden && !running && !state.code && Drive.ready() && Date.now() - looked > 25000) now(); }; // while the panel is open: what other devices wrote
 export function soon(ms = 2000) { clearTimeout(timer); if (db) timer = setTimeout(now, ms); }
 export function now() {
   if (!db || !Drive.on()) return Promise.resolve(); clearTimeout(timer); if (running) { again = true; return running; }
   const job = async () => {
     if (!Drive.ready()) { if (await waiting() && Drive.status.state !== 'scope') Drive.trouble('expired'); return; }
-    try { await round(); slow = 30000; } catch (e) { console.warn('chats', e.code, e.message); if (['expired', 'scope', 'noapi', 'quota'].includes(e.code)) Drive.trouble(e.code); if (e.code !== 'scope') soon(slow); slow = Math.min(slow * 2, 900000); }
+    try { await round(); slow = 30000; state.code = ''; } catch (e) { state.code = e.code || 'error'; console.warn('chats', e.code, e.message); if (['expired', 'scope', 'noapi', 'quota'].includes(e.code)) Drive.trouble(e.code); if (e.code !== 'scope') soon(slow); slow = Math.min(slow * 2, 900000); }
   };
   return running = (navigator.locks ? navigator.locks.request('nm-talks', { ifAvailable: true }, l => l ? job() : soon(15000)) : job()).catch(e => console.warn('chats', e)).finally(() => { running = null; emit('talks'); if (again) { again = false; soon(500); } });
 }

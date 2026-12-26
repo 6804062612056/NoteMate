@@ -7,6 +7,7 @@ import { keysButton } from './keys.js';
 import * as Chat from './chat.js';
 import * as Sync from './sync.js';
 import * as Talks from './talks.js';
+import * as Drive from './drive.js';
 import { md } from './md.js';
 import { MAKERS, generate } from './pictures.js';
 import { confirmBox, h, $, icon, btn, dialog, toast, popover, closePop, menu, pick, saveFile, line, group } from './ui.js';
@@ -166,7 +167,7 @@ async function askHosted(text, ui, signal, group, pic, files = []) {
 }
 
 // ---------- panel ----------
-let log, box, go, busy = null, useSel = false, chip, ctx, pics, modelBtn, usePage = true, pic = null, files = [], seen = null, blind = null;
+let relink, log, box, go, busy = null, useSel = false, chip, ctx, pics, modelBtn, usePage = true, pic = null, files = [], seen = null, blind = null;
 const picBlock = async b => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await b64(b) } });
 function setModel(m, id = aiNow()) { // each service has its own message format, so a change of service starts a new conversation
   const moved = id !== aiNow(); ls(slot('model', id), m); if (!hosted) ls('cn_ai', id); savePrefs(); drawModel();
@@ -252,6 +253,9 @@ export function keyForm() {
 function reset() { seen = null; files.forEach(f => URL.revokeObjectURL(f.url)); files = []; setPic(null); history = []; turns = []; }
 
 // ---------- kept chats (js/talks.js) ----------
+// Chats travel through Drive, unlike the writing, so the panel says when the link to it has ended.
+const cut = () => Drive.on() && !Drive.ready(), drawLink = () => { if (relink) relink.hidden = !cut(); };
+const WHY = { offline: 'ตอนนี้ออฟไลน์ แอปจะลองส่งใหม่เอง', quota: 'พื้นที่ Google Drive เต็ม', noapi: 'ผู้ดูแลแอปยังไม่ได้เปิด Google Drive API', scope: 'ยังไม่ได้อนุญาต Google Drive', error: 'ติดต่อ Google Drive ไม่สำเร็จ แอปจะลองใหม่เอง' };
 let talk = null, saveAt = 0, unsaved = null; // talk: the chat on screen, or null before the first message
 function fresh() { busy?.abort(); reset(); talk = null; ls('cn_talk', ''); draw(); }
 function keepTalk(t, now) { if (hosted) return; if (unsaved && unsaved !== t) flushTalk(); unsaved = t; if (now) return flushTalk(); saveAt ||= setTimeout(flushTalk, 1000); }
@@ -281,7 +285,7 @@ async function openTalk(id, quiet) {
 }
 async function talksMenu(at) {
   await flushTalk(); const l = await Talks.list().catch(() => []); const box = h('div', { class: 'talks' }), day = t => new Date(t).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' });
-  const rows = l => box.replaceChildren(h('b', null, 'ประวัติแชต'), l.length ? h('div', { class: 'list' }, l.map(t => h('div', { class: 'talk' }, h('button', { type: 'button', 'aria-current': String(t.id === talk?.id), onclick: async () => { closePop(); await openTalk(t.id); } }, h('span', null, t.title), h('small', null, day(t.at) + (t.waits ? ' · รอขึ้น Drive' : ''))), btn('trash', 'ลบแชตนี้: ' + t.title, async () => { closePop(); if (!await confirmBox('ลบแชตนี้?', `"${t.title}" จะหายจากทุกเครื่อง ไฟล์ใน Google Drive จะไปอยู่ในถังขยะของ Drive 30 วัน`, 'ลบแชต')) return; if (talk?.id === t.id) fresh(); await Talks.remove(t.id).catch(e => { console.warn(e); toast('ลบไม่สำเร็จ ลองอีกครั้ง'); }); })))) : h('small', null, 'ยังไม่มีแชต'), h('small', null, 'เก็บในเครื่องนี้และใน Google Drive โฟลเดอร์ NoteMate › แชต AI'));
+  const rows = l => box.replaceChildren(h('b', null, 'ประวัติแชต'), l.length ? h('div', { class: 'list' }, l.map(t => h('div', { class: 'talk' }, h('button', { type: 'button', 'aria-current': String(t.id === talk?.id), onclick: async () => { closePop(); await openTalk(t.id); } }, h('span', null, t.title), h('small', null, day(t.at) + (t.waits ? ' · รอขึ้น Drive' : ''))), btn('trash', 'ลบแชตนี้: ' + t.title, async () => { closePop(); if (!await confirmBox('ลบแชตนี้?', `"${t.title}" จะหายจากทุกเครื่อง ไฟล์ใน Google Drive จะไปอยู่ในถังขยะของ Drive 30 วัน`, 'ลบแชต')) return; if (talk?.id === t.id) fresh(); await Talks.remove(t.id).catch(e => { console.warn(e); toast('ลบไม่สำเร็จ ลองอีกครั้ง'); }); })))) : h('small', null, 'ยังไม่มีแชต'), cut() ? h('button', { type: 'button', class: 'pri', onclick: () => emit('linkdrive') }, 'เชื่อม Drive ใหม่') : Talks.state.code ? h('small', { class: 'warn' }, WHY[Talks.state.code] || WHY.error) : '', h('small', null, 'เก็บในเครื่องนี้และใน Google Drive โฟลเดอร์ NoteMate › แชต AI'));
   rows(l); if (!popover(at, box)) return; Talks.now().then(async () => { if (box.isConnected) rows(await Talks.list()); }).catch(() => {}); // chats of other devices
 }
 // When the app opens: the chat that was on screen comes back.
@@ -289,6 +293,7 @@ export async function restore() {
   if (hosted) return; try { await Talks.start(Sync.account()?.id); } catch (e) { return console.warn('chats', e); }
   on('talk', async id => { if (talk?.id !== id || busy) return; const t = await Talks.get(id).catch(() => talk); if (talk?.id !== id || busy) return; if (!t) return fresh(); talk.title = t.title; talk.turns = t.turns; history = recap(); seen = null; drawTalk(); });
   addEventListener('pagehide', flushTalk); document.addEventListener('visibilitychange', () => document.hidden && flushTalk());
+  on('talks', drawLink); setInterval(() => { if (!$('#claude').hidden) { drawLink(); if (!busy) Talks.look(); } }, 5000); drawLink();
   const id = ls('cn_talk'); if (id && !talk) await openTalk(id, true); Talks.soon(3000);
 }
 export async function wipe() { ls('cn_talk', ''); await Talks.destroy(); }
@@ -297,11 +302,12 @@ const QLIB = [['สร้างสมุดเรียน', 'สร้างส
 export function mount(el) {
   log = h('div', { id: 'log', 'aria-live': 'polite' }); box = h('textarea', { id: 'prompt', rows: 1, placeholder: 'สั่ง AI…', 'aria-label': 'ข้อความถึง AI' }); go = h('button', { type: 'button', id: 'send', 'aria-label': 'ส่ง', onclick: () => busy ? busy.abort() : send() }, icon('send'));
   chip = h('button', { type: 'button', id: 'selchip', hidden: true, onclick: () => { useSel = false; chip.hidden = true; } }, 'เฉพาะที่เลือกไว้', icon('x', 16));
+  relink = h('button', { type: 'button', id: 'relink', hidden: true, onclick: () => emit('linkdrive') }, h('b', null, 'เชื่อม Drive ใหม่'), h('span', null, 'แชตจะยังไม่ขึ้น Drive และไม่ไปเครื่องอื่นจนกว่าจะเชื่อม'));
   ctx = h('button', { type: 'button', id: 'ctx', title: 'แตะเพื่อเลือกว่าจะให้ AI เห็นหน้านี้ไหม', onclick: () => { usePage = !usePage; drawCtx(); } }); pics = h('div', { id: 'pic', hidden: true });
   modelBtn = h('button', { type: 'button', id: 'model', 'aria-label': 'เลือกโมเดล', onclick: modelMenu }, h('span', null, label(aiNow(), modelNow())), icon('chev', 16));
   on('circle', circled); on('circled', ({ focus }) => { toggle(true); if (focus) box.focus({ preventScroll: true }); }); // focusing after a Pencil stroke puts iPadOS in handwriting mode, without a keyboard
   box.addEventListener('blur', () => scrollTo(0, 0)); on('view', drawCtx); on('nav', drawCtx); on('change', drawCtx);
-  el.append(h('header', null, h('h2', null, 'AI'), modelBtn, btn('plus', 'เริ่มแชตใหม่', () => fresh()), hosted ? '' : btn('clock', 'ประวัติแชต', e => talksMenu(e.currentTarget)), btn('more', 'ตัวเลือกแผง', e => menu(e.currentTarget, [['swap', S.settings.ai_side === 'left' ? 'ย้ายแผงไปขวา' : 'ย้ายแผงไปซ้าย', () => run('update_settings', { ai_side: S.settings.ai_side === 'left' ? 'right' : 'left' })], ['fit', 'ความกว้างปกติ', () => run('update_settings', { ai_width: 350 })], ['gear', 'ตั้งค่า AI', settings]])), btn('x', 'ปิด', () => toggle(false))), log, chip, ctx, h('div', { class: 'ask' }, pics, btn('img', 'แนบรูป', async () => attach(await pick('image/*', true)), { id: 'attach' }), box, keysButton(() => box), go), grip(el)); drawCtx();
+  el.append(h('header', null, h('h2', null, 'AI'), modelBtn, btn('plus', 'เริ่มแชตใหม่', () => fresh()), hosted ? '' : btn('clock', 'ประวัติแชต', e => talksMenu(e.currentTarget)), btn('more', 'ตัวเลือกแผง', e => menu(e.currentTarget, [['swap', S.settings.ai_side === 'left' ? 'ย้ายแผงไปขวา' : 'ย้ายแผงไปซ้าย', () => run('update_settings', { ai_side: S.settings.ai_side === 'left' ? 'right' : 'left' })], ['fit', 'ความกว้างปกติ', () => run('update_settings', { ai_width: 350 })], ['gear', 'ตั้งค่า AI', settings]])), btn('x', 'ปิด', () => toggle(false))), log, hosted ? '' : relink, chip, ctx, h('div', { class: 'ask' }, pics, btn('img', 'แนบรูป', async () => attach(await pick('image/*', true)), { id: 'attach' }), box, keysButton(() => box), go), grip(el)); drawCtx();
   box.oninput = () => { box.style.height = 'auto'; box.style.height = Math.min(160, box.scrollHeight) + 'px'; }; box.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover:hover)').matches) { e.preventDefault(); send(); } };
   box.addEventListener('paste', e => { const l = [...e.clipboardData.files].filter(f => f.type.startsWith('image/')); if (l.length) { e.preventDefault(); attach(l); } });
   el.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); }); el.addEventListener('drop', e => { if (e.dataTransfer.files.length) { e.preventDefault(); attach(e.dataTransfer.files); } });
@@ -322,7 +328,7 @@ function draw() {
   log.replaceChildren(h('div', { class: 'hello' }, h('p', null, ready() ? 'บอกได้เลยว่าอยากให้ทำอะไร AI อ่านหน้าที่เปิดอยู่ เขียน วาด จัดสมุด และกดทุกเครื่องมือแทนคุณได้' : hosted ? 'กำลังเชื่อมกับ Claude… ถ้ารอนานแล้วยังไม่ได้ แปลว่ามุมมองนี้ใช้ Claude ไม่ได้' : 'ใส่ API key ของ Claude, Gemini, DeepSeek, OpenAI หรือเจ้าอื่นก่อน แล้ว AI จะควบคุมแอปนี้ให้คุณได้ทุกอย่าง'),
     !ready() && !hosted ? h('button', { type: 'button', class: 'pri', onclick: settings }, 'ใส่ API key') : ready() && (app.view === 'editor' ? QUICK : QLIB).map(([t, q]) => h('button', { type: 'button', class: 'q', onclick: () => send(q) }, t))));
 }
-export function toggle(v) { const el = $('#claude'); el.hidden = v == null ? !el.hidden : !v; document.body.classList.toggle('ai', !el.hidden); }
+export function toggle(v) { const el = $('#claude'); el.hidden = v == null ? !el.hidden : !v; document.body.classList.toggle('ai', !el.hidden); if (!el.hidden && !hosted) { drawLink(); Talks.look(); } }
 const picActs = p => ({
   place: async () => { if (app.view !== 'editor') { toast('เปิดหน้าในสมุดก่อน แล้วกดอีกครั้ง'); return false; } try { await E.insertImage(p.blob); toast('ใส่รูปลงหน้านี้แล้ว'); return true; } catch (e) { toast(e.message); return false; } },
   save: () => saveFile(p.blob, p.title.replace(/[\\/:*?"<>|]/g, ' ') + '.' + (p.blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg')).catch(e => toast(e.message)),
