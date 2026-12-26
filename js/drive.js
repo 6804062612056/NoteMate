@@ -1,5 +1,5 @@
-// Google Drive: pictures, imported PDFs, and a backup file and a PDF of every notebook, in the person's own Drive.
-// A notebook made from a PDF gets no second PDF: the file it came from is there already.
+// Google Drive: pictures, imported PDFs, and a backup file of every notebook, in the person's own Drive.
+// No PDF with the handwriting in it is made here: the person exports one when they want it. Ones that older versions sent are left alone.
 // The scope is drive.file, so the app sees only the files it made. Handwriting, text and settings still travel through js/sync.js.
 // Google's pass lasts about an hour and cannot be renewed without the person, so everything here must cope with not having one.
 export const SCOPE = 'https://www.googleapis.com/auth/drive.file';
@@ -95,10 +95,8 @@ async function save(nb, still) {
   for (let again = 0; ; again++) try {
     const have = Object.fromEntries((await list({ nmBook: nb })).reverse().map(f => [f.appProperties.nmKind, f])); let dir = have.dir?.id; // another device may have sent this already
     if (!dir) dir = await makeDir(name, await root(), { nmKind: 'dir', nmBook: nb }); else if (have.dir.name !== name) await call(`${API}/${dir}`, json('PATCH', { name }));
-    for (const [kind, ext, make] of [['note', '.notemate', () => note], ['pdf', '.pdf', () => hooks.pdf(nb, still)]]) {
-      const f = have[kind]; if (f && f.appProperties.nmHash === hash && f.name === name + ext) continue; const b = await make(); still(); if (!b) continue;
-      await send(f?.id, { name: name + ext, mimeType: b.type, appProperties: { nmKind: kind, nmBook: nb, nmHash: hash }, ...(!f && { parents: [dir] }) }, b); next.set(nb, Date.now() + b.size / 100); // 10 more seconds of rest for each MB
-    }
+    const f = have.note, file = name + '.notemate'; if (f && f.appProperties.nmHash === hash && f.name === file) return; still();
+    await send(f?.id, { name: file, mimeType: note.type, appProperties: { nmKind: 'note', nmBook: nb, nmHash: hash }, ...(!f && { parents: [dir] }) }, note); next.set(nb, Date.now() + note.size / 100); // 10 more seconds of rest for each MB
     return;
   } catch (e) { if (e.code !== 'gone' || again) throw e; folders = {}; }
 }

@@ -1,5 +1,5 @@
 // Screens: library, editor chrome, wiring.
-import { S, app, on, emit, boot, flush, saving, undo, redo, canUndo, canRedo, saveSettings, localBooks, moveLocal, ensure, image } from './store.js';
+import { S, app, on, emit, boot, flush, saving, undo, redo, canUndo, canRedo, saveSettings, localBooks, moveLocal, image } from './store.js';
 import * as E from './editor.js';
 import * as K from './ink.js';
 import { C, run, library, importFiles, loadTabs, COVER_COLORS } from './commands.js';
@@ -8,7 +8,6 @@ import * as Sync from './sync.js';
 import * as Drive from './drive.js';
 import * as F from './files.js';
 import { guard, closed } from './gate.js';
-import { isPdf } from './pdfs.js';
 import * as D from './study.js';
 import * as Keys from './keys.js';
 import * as Shot from './preview.js';
@@ -92,7 +91,6 @@ function startDrive() {
   on('change', ({ kind, id }) => { if (kind === 'notebooks') Drive.touched(id); else if (kind === 'pages') Drive.touched(S.pages.get(id)?.nb); else if (kind === 'recs') Drive.touched(S.recs.get(id)?.nb); });
   Drive.begin({
     books: () => [...S.notebooks.values()].filter(n => !n.trashed).map(n => n.id), name: id => S.notebooks.get(id)?.name, before: async () => { await flush(); await Sync.now(); }, note: id => F.backup([id], false, true),
-    pdf: async (id, still) => { const n = S.notebooks.get(id); await ensure(id); const ps = n.pages.map(i => S.pages.get(i)).filter(Boolean); return ps.some(p => isPdf(p.bg)) ? null : F.exportPdf(ps, still, true); },
     status: () => { const e = $('#drive-say'), r = $('#redrive'); if (e) e.textContent = driveText(); if (r) r.hidden = Drive.status.state !== 'expired'; },
   });
   addEventListener('online', Drive.back); document.addEventListener('visibilitychange', () => document.hidden || Drive.back());

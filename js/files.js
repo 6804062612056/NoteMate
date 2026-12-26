@@ -23,14 +23,13 @@ export async function ready(p, whole) { // whole: stop rather than give out a pa
 }
 export async function pageBlob(p, scale = 2, type = 'image/png', only, whole) { await ready(p, whole); return toBlob(K.pageCanvas(p, scale, only), type, .9); }
 
-const shots = new WeakMap(); // pages already turned into pictures, for the copies in Drive that are made again and again
 // A small PDF writer: one JPEG per page keeps handwriting and Thai text exactly as seen.
-export async function exportPdf(pages, onProgress, keep) {
+export async function exportPdf(pages, onProgress) {
   const enc = new TextEncoder(), parts = [], at = []; let len = 0, n = 0;
   const add = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; }, obj = (id, ...x) => { at[id] = len; add(`${id} 0 obj\n`); x.forEach(add); add('\nendobj\n'); };
   add('%PDF-1.4\n');
   for (const p of pages) {
-    onProgress?.(n + 1, pages.length); let c = shots.get(p); if (!c) { await ready(p, true); const cv = K.pageCanvas(p, 1.8); c = { w: cv.width, h: cv.height, b: await toBlob(cv, 'image/jpeg', .9) }; cv.width = 0; if (keep) shots.set(p, c); }
+    onProgress?.(n + 1, pages.length); await ready(p, true); const cv = K.pageCanvas(p, 1.8), c = { w: cv.width, h: cv.height, b: await toBlob(cv, 'image/jpeg', .9) }; cv.width = 0;
     const j = new Uint8Array(await c.b.arrayBuffer()), i = 3 + n * 3, W = (p.w * .595).toFixed(2), H = (p.h * .595).toFixed(2), s = `q ${W} 0 0 ${H} 0 0 cm /I Do Q`;
     obj(i, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</XObject<</I ${i + 1} 0 R>>>>/Contents ${i + 2} 0 R>>`);
     obj(i + 1, `<</Type/XObject/Subtype/Image/Width ${c.w}/Height ${c.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${j.length}>>\nstream\n`, j, '\nendstream');
