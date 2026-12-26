@@ -214,6 +214,23 @@ export function drawItem(c, i, dark) {
   }
   c.restore();
 }
+// Highlights of one colour do not get darker where they cross. A new one leaves out what the ones before it already cover, unless something was laid over those since.
+const meet = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h, lies = i => i.t === 'img' || i.t === 'note' || i.t === 'tape' || i.t === 'shape' && !!i.fill;
+export function under(items, i, skip, upto = items.length) {
+  const b = bounds(i), l = []; for (let k = upto - 1; k >= 0; k--) { const o = items[k], mark = o.t === 'stroke' && o.pen === 'marker'; if (!mark && !lies(o) || mark && o.c !== i.c || skip?.has(o.id) || !meet(bounds(o), b)) continue; if (!mark) break; l.push(o); } return l;
+}
+export function leaveOut(c, l) { c.globalAlpha = 1; c.globalCompositeOperation = 'destination-out'; c.fillStyle = c.strokeStyle = '#000'; for (const o of l) fillMarker(c, o); }
+let spare = null; // a canvas for one highlight at a time
+function drawMarker(c, i, dark, l) {
+  const m = c.getTransform(), b = bounds(i), x = Math.max(0, Math.floor(b.x * m.a + m.e) - 1), y = Math.max(0, Math.floor(b.y * m.d + m.f) - 1), w = Math.min(c.canvas.width, Math.ceil((b.x + b.w) * m.a + m.e) + 1) - x, h = Math.min(c.canvas.height, Math.ceil((b.y + b.h) * m.d + m.f) + 1) - y; if (w <= 0 || h <= 0) return;
+  spare ||= document.createElement('canvas'); if (spare.width < w) spare.width = w; if (spare.height < h) spare.height = h; const s = spare.getContext('2d');
+  s.save(); s.setTransform(1, 0, 0, 1, 0, 0); s.clearRect(0, 0, w, h); s.setTransform(m.a, 0, 0, m.d, m.e - x, m.f - y); s.fillStyle = s.strokeStyle = i.c; fillMarker(s, i); leaveOut(s, l); s.restore();
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = dark ? .45 : .5; if (!dark) c.globalCompositeOperation = 'multiply'; c.drawImage(spare, 0, 0, w, h, x, y, w, h); c.restore();
+}
+// A shape made with the highlighter stays a highlight: one line along its edge. Points that come twice make a sharp corner.
+export function markShape(i, r) {
+  const o = outline({ t: 'shape', k: r.k, p: r.p }), l = r.k === 'line' ? o : r.k === 'ellipse' ? [...o, o[0]] : [...o, o[0]].flatMap(q => [q, q]); return { ...i, p: l.flatMap(q => [two(q[0]), two(q[1]), .5]) };
+}
 export const isLine = i => i.t === 'stroke' || i.t === 'shape' || i.t === 'tape';
 // A thin edge that follows the lines themselves: draw them wide, then clear all but the rim. Lines that cross share one edge.
 export function halo(c, items, gap, rim, color) {
@@ -257,10 +274,10 @@ export function drawPaper(c, p) {
 }
 export function drawPage(c, p, skip, clip) {
   drawPaper(c, p); const dark = isDark(p);
-  for (const i of p.items) {
+  for (const [n, i] of p.items.entries()) {
     if (skip?.has(i.id)) continue;
     if (clip) { const b = bounds(i); if (b.x > clip.X || b.y > clip.Y || b.x + b.w < clip.x || b.y + b.h < clip.y) continue; }
-    drawItem(c, i, dark);
+    const l = i.t === 'stroke' && i.pen === 'marker' ? under(p.items, i, skip, n) : []; if (l.length) drawMarker(c, i, dark, l); else drawItem(c, i, dark);
   }
 }
 export function pageCanvas(p, scale, only) {
@@ -324,22 +341,52 @@ export function transform(i, { dx = 0, dy = 0, k = 1, a = 0, ox = 0, oy = 0 }) {
 
 // ---------- draw-and-hold shape recognition ----------
 function rdp(P, e) { if (P.length < 3) return P; let m = 0, n = 0; for (let i = 1; i < P.length - 1; i++) { const d = segDist(...P[i], P[0], P.at(-1)); if (d > m) { m = d; n = i; } } return m > e ? [...rdp(P.slice(0, n + 1), e).slice(0, -1), ...rdp(P.slice(n), e)] : [P[0], P.at(-1)]; }
+// The ellipse that fits the area inside a loop, also when it is tilted: centre, half axes and the angle of the longer one.
+function ellipseOf(P) {
+  let A = 0, x = 0, y = 0, xx = 0, yy = 0, xy = 0; const [ox, oy] = P[0];
+  for (let i = 0; i < P.length; i++) { const q = P[(i + 1) % P.length], a = P[i][0] - ox, b = P[i][1] - oy, c = q[0] - ox, d = q[1] - oy, k = a * d - c * b; A += k / 2; x += (a + c) * k / 6; y += (b + d) * k / 6; xx += (a * a + a * c + c * c) * k / 12; yy += (b * b + b * d + d * d) * k / 12; xy += (a * d + 2 * a * b + 2 * c * d + c * b) * k / 24; }
+  x /= A; y /= A; xx = xx / A - x * x; yy = yy / A - y * y; xy = xy / A - x * y; const m = (xx + yy) / 2, e = Math.hypot((xx - yy) / 2, xy);
+  return { x: x + ox, y: y + oy, a: 2 * Math.sqrt(m + e), b: 2 * Math.sqrt(Math.max(1e-6, m - e)), t: Math.atan2(2 * xy, xx - yy) / 2 };
+}
+// Four corners from a loop with corners that may be round: each side is the line through the middle of its part, and the corners are where the sides meet.
+function quadOf(P, C) {
+  C = C.slice(); const size = (q, i) => { const m = C.at(i - 1), n = C[(i + 1) % C.length]; return Math.abs((q[0] - m[0]) * (n[1] - m[1]) - (q[1] - m[1]) * (n[0] - m[0])); };
+  while (C.length > 4) { const s = C.map(size); C.splice(s.indexOf(Math.min(...s)), 1); } if (C.length < 4) return null;
+  const at = C.map(q => P.indexOf(q)), sides = at.map((i, k) => {
+    const j = at[(k + 1) % 4], l = i < j ? P.slice(i, j + 1) : [...P.slice(i), ...P.slice(0, j + 1)], a = l[0], b = l.at(-1), dx = b[0] - a[0], dy = b[1] - a[1], n = dx * dx + dy * dy; if (!n) return null;
+    const mid = l.filter(q => { const u = ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / n; return u > .2 && u < .8; }); if (mid.length < 2) return [a[0], a[1], dx, dy];
+    const x = mid.reduce((s, q) => s + q[0], 0) / mid.length, y = mid.reduce((s, q) => s + q[1], 0) / mid.length; let xx = 0, yy = 0, xy = 0; for (const q of mid) { xx += (q[0] - x) ** 2; yy += (q[1] - y) ** 2; xy += (q[0] - x) * (q[1] - y); }
+    const t = Math.atan2(2 * xy, xx - yy) / 2; return [x, y, Math.cos(t), Math.sin(t)];
+  }); if (sides.includes(null)) return null;
+  const Q = sides.map((s, k) => { const r = sides.at(k - 1), d = r[2] * s[3] - r[3] * s[2]; if (Math.abs(d) < .2 * Math.hypot(r[2], r[3]) * Math.hypot(s[2], s[3])) return null; const u = ((s[0] - r[0]) * s[3] - (s[1] - r[1]) * s[2]) / d; return [r[0] + r[2] * u, r[1] + r[3] * u]; });
+  return Q.includes(null) ? null : Q;
+}
+const offLoop = (P, Q) => Math.sqrt(P.reduce((s, p) => s + Math.min(...Q.map((q, i) => segDist(...p, q, Q[(i + 1) % Q.length]))) ** 2, 0) / P.length); // how far the drawn line is from a shape, on average
 export function recognize(p) {
   const P = []; for (let i = 0; i < p.length; i += 3) P.push([p[i], p[i + 1]]);
   if (P.length < 4) return null;
-  let L = 0, area = 0; for (let i = 1; i < P.length; i++) { L += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); area += P[i - 1][0] * P[i][1] - P[i][0] * P[i - 1][1]; }
+  let L = 0; for (let i = 1; i < P.length; i++) L += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
   if (L < 30) return null;
   const a = P[0], b = P.at(-1), d = Math.hypot(a[0] - b[0], a[1] - b[1]);
   if (Math.max(...P.map(q => segDist(...q, a, b))) < d * .07) { const g = Math.abs(Math.atan2(b[1] - a[1], b[0] - a[0])) * 180 / Math.PI; if (g < 4 || g > 176) return { k: 'line', p: [...a, b[0], a[1]] }; if (Math.abs(g - 90) < 4) return { k: 'line', p: [...a, a[0], b[1]] }; return { k: 'line', p: [...a, ...b] }; }
   if (d > L * .22) return null;
-  area = Math.abs(area + b[0] * a[1] - a[0] * b[1]) / 2;
   const xs = P.map(q => q[0]), ys = P.map(q => q[1]), x = Math.min(...xs), y = Math.min(...ys), X = Math.max(...xs), Y = Math.max(...ys), w = X - x, h = Y - y, diag = Math.hypot(w, h);
   const far = P.reduce((m, q, i) => Math.hypot(q[0] - a[0], q[1] - a[1]) > Math.hypot(P[m][0] - a[0], P[m][1] - a[1]) ? i : m, 0);
-  let C = [...rdp(P.slice(0, far + 1), diag * .07).slice(0, -1), ...rdp(P.slice(far), diag * .07).slice(0, -1)];
-  C = C.filter((q, i) => { const n = C[(i + 1) % C.length], m = C.at(i - 1); return Math.hypot(q[0] - n[0], q[1] - n[1]) > diag * .12 && segDist(...q, m, n) > diag * .05; });
+  const corners = (e, near) => { const C = [...rdp(P.slice(0, far + 1), diag * e).slice(0, -1), ...rdp(P.slice(far), diag * e).slice(0, -1)]; 
+    for (let i = 0; i < C.length && C.length > 2;) { // one at a time: the place where the line began often lies next to a corner, and only one of the two may go
+      const q = C[i], n = C[(i + 1) % C.length], out = (q, m, n) => segDist(...q, m, n); if (Math.hypot(q[0] - n[0], q[1] - n[1]) <= diag * near) { C.splice(out(q, C.at(i - 1), n) < out(n, q, C[(i + 2) % C.length]) ? i : (i + 1) % C.length, 1); i = 0; } else if (out(q, C.at(i - 1), n) <= diag * .05) { C.splice(i, 1); i = 0; } else i++;
+    }
+    return C;
+  };
+  let C = corners(.07, .12); if (C.length < 3 || C.length === 3 && offLoop(P, C) > diag * .022) { const D = corners(.035, .07); if (D.length >= 3) C = D; } // a corner may have been missed
   if (C.length === 3) return { k: 'poly', p: C.flat() };
-  const fill = area / (w * h);
-  if (C.length === 4 && fill > .86) return { k: 'poly', p: [x, y, X, y, X, Y, x, Y] };
-  if (Math.abs(fill - .785) < .09) { const cx = (x + X) / 2, cy = (y + Y) / 2, r = Math.abs(w - h) < diag * .1 ? (w + h) / 4 : 0; return { k: 'ellipse', p: [cx, cy, cx + (r || w / 2), cy, cx, cy + (r || h / 2)] }; }
+  // A box drawn by hand has round corners, so it is a circle only when a circle fits clearly better than four sides do.
+  const E = ellipseOf(P), t = E.t, tilt = Math.abs(Math.sin(2 * t)) > .35 && E.b < E.a * .85, near = E.b > E.a * .87, ax = near ? [1, 0] : [Math.cos(t), Math.sin(t)]; if (!tilt && !near) { const v = Math.abs(ax[1]) > .7; ax[0] = v ? 0 : 1; ax[1] = v ? 1 : 0; }
+  const ra = near ? (E.a + E.b) / 2 : E.a, rb = near ? ra : E.b, oval = (u, a, b) => [E.x, E.y, E.x + u[0] * a, E.y + u[1] * a, E.x - u[1] * b, E.y + u[0] * b], round = offLoop(P, ellipsePts(oval([Math.cos(t), Math.sin(t)], E.a, E.b))) / diag, Q = quadOf(P, C), four = Q ? offLoop(P, Q) / diag : 1;
+  if (round < .03 && round < four * .6 && round < offLoop(P, C) / diag * .75) return { k: 'ellipse', p: oval(ax, ra, rb) };
+  if (Q && four < .035 && (C.length < 5 || four < .022)) {
+    const flat = Q.every((q, i) => { const n = Q[(i + 1) % 4]; return Math.abs(Math.sin(2 * Math.atan2(n[1] - q[1], n[0] - q[0]))) < .42; }); if (!flat) return { k: 'poly', p: Q.flat() }; // a box that is nearly straight is made straight
+    const X4 = Q.map(q => q[0]).sort((m, n) => m - n), Y4 = Q.map(q => q[1]).sort((m, n) => m - n), l = (X4[0] + X4[1]) / 2, r = (X4[2] + X4[3]) / 2, o = (Y4[0] + Y4[1]) / 2, u = (Y4[2] + Y4[3]) / 2; return { k: 'poly', p: [l, o, r, o, r, u, l, u] };
+  }
   return C.length >= 4 && C.length <= 8 ? { k: 'poly', p: C.flat() } : null;
 }

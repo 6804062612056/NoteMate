@@ -149,7 +149,7 @@ function paint() {
 function paintLive() {
   lc.setTransform(1, 0, 0, 1, 0, 0); lc.clearRect(0, 0, live.width, live.height);
   const at = pid => { const i = nbOf()?.pages.indexOf(pid), p = S.pages.get(pid); if (!p || i < 0) return null; toPage(lc, p, i); return p; };
-  if (act?.item) { const p = at(act.pid); if (p) { lc.save(); lc.beginPath(); lc.rect(0, 0, p.w, p.h); lc.clip(); const it = act.item; if (it.t === 'stroke') { lc.fillStyle = lc.strokeStyle = it.c; if (it.pen === 'marker') { lc.globalAlpha = .5; K.fillMarker(lc, it, true); } else K.fillStroke(lc, it, true); } else K.drawItem(lc, it, false); lc.restore(); } }
+  if (act?.item) { const p = at(act.pid); if (p) { lc.save(); lc.beginPath(); lc.rect(0, 0, p.w, p.h); lc.clip(); const it = act.item; if (it.t === 'stroke') { lc.fillStyle = lc.strokeStyle = it.c; if (it.pen === 'marker') { lc.globalAlpha = .5; K.fillMarker(lc, it, !act.snapped); const l = K.under(p.items, { ...it }); if (l.length) K.leaveOut(lc, l); } else K.fillStroke(lc, it, true); } else K.drawItem(lc, it, false); lc.restore(); } }
   if (act?.lasso) { at(act.pid); const q = T.tool === 'ask'; lc.strokeStyle = q ? '#e0312f' : '#2447f9'; lc.lineWidth = (q ? 3.5 : 2) / V.z; lc.lineCap = lc.lineJoin = 'round'; if (!q) lc.setLineDash([7 / V.z, 5 / V.z]); lc.beginPath(); act.lasso.forEach((q, i) => i ? lc.lineTo(...q) : lc.moveTo(...q)); lc.stroke(); lc.fillStyle = 'rgba(36,71,249,.07)'; lc.fill(); lc.setLineDash([]); }
   if (crop) { if (at(crop.pid)) drawCrop(lc); }
   else if (sel) {
@@ -399,7 +399,7 @@ function drag(e, q, shift) {
 }
 export const shapePts = (k, x, y, X, Y) => k === 'rect' ? [x, y, X, y, X, Y, x, Y] : k === 'triangle' ? [(x + X) / 2, y, X, Y, x, Y] : k === 'ellipse' ? [(x + X) / 2, (y + Y) / 2, X, (y + Y) / 2, (x + X) / 2, Y] : [x, y, X, Y];
 let hold = 0;
-function holdTimer() { clearTimeout(hold); hold = setTimeout(() => { const a = act; if (!a?.item || a.item.t !== 'stroke' || a.item.pen === 'marker' && a.item.p.length < 12) return; const r = K.recognize(a.item.p); if (!r) return; a.snapped = true; a.item = a.item.pen === 'marker' && r.k === 'line' ? { ...a.item, p: [r.p[0], r.p[1], .5, r.p[2], r.p[3], .5] } : { t: 'shape', k: r.k, c: a.item.c, w: a.item.w * K.widen(a.item.pen), fill: null, p: r.p }; liveNeed = true; navigator.vibrate?.(8); }, 550); }
+function holdTimer() { clearTimeout(hold); hold = setTimeout(() => { const a = act; if (!a?.item || a.item.t !== 'stroke' || a.item.pen === 'marker' && a.item.p.length < 12) return; const r = K.recognize(a.item.p); if (!r) return; a.snapped = true; a.item = a.item.pen === 'marker' ? K.markShape(a.item, r) : { t: 'shape', k: r.k, c: a.item.c, w: a.item.w * K.widen(a.item.pen), fill: null, p: r.p }; liveNeed = true; navigator.vibrate?.(8); }, 550); }
 function erase(x, y) {
   const a = act, p = S.pages.get(a.pid), r = T.eraser.w / 2; let ch = false;
   for (const i of p.items) {
