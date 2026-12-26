@@ -6,6 +6,7 @@ import { colorPanel } from './colors.js';
 import { C, ext, run, library, importFiles, loadTabs, COVER_COLORS } from './commands.js';
 import * as AI from './claude.js';
 import * as Talks from './talks.js';
+import * as Covers from './covers.js';
 import * as Sync from './sync.js';
 import * as Drive from './drive.js';
 import * as F from './files.js';
@@ -32,7 +33,8 @@ function drawSide() {
 }
 const savedText = () => saving.temp ? 'บันทึกบนเครื่องนี้ไม่ได้ ข้อมูลจะหายเมื่อปิดหน้า' : ({ saved: 'บันทึกแล้ว', dirty: 'กำลังบันทึก…', error: 'บันทึกไม่สำเร็จ กำลังลองใหม่' })[saving.state] + ' · ' + saving.where + (Sync.account() ? ' · ' + syncText() : '');
 const syncText = () => ({ busy: Sync.status.left ? `กำลังซิงก์ เหลือ ${Sync.status.left} รายการ` : 'กำลังซิงก์', ok: 'ซิงก์แล้ว', offline: 'ออฟไลน์ จะซิงก์เมื่อมีเน็ต', error: 'ซิงก์ไม่สำเร็จ จะลองใหม่', signin: 'ต้องล็อกอินใหม่เพื่อซิงก์' })[Sync.status.state] + (Sync.status.files ? ` · อีก ${Sync.status.files} ไฟล์รอส่งเข้า Drive` : '') + (Sync.status.old ? ' แต่ฐานข้อมูลยังเป็นรุ่นเก่า การตั้งค่ากับคีย์จึงยังไม่ตามไปเครื่องอื่น' : '');
-const cover = n => h('div', { class: 'cover k-' + n.cover.k, style: `--c:${n.cover.c};--t:${lum(n.cover.c) > .55 ? '#16181f' : '#fff'}` }, h('b', null, n.name));
+const cover = n => { const c = Covers.get(n.id), own = `--c:${n.cover.c};--t:${lum(n.cover.c) > .55 ? '#16181f' : '#fff'}`; return c?.url ? h('div', { class: 'cover page' + (c.land ? ' land' : ''), 'data-nb': n.id, style: own }, h('img', { src: c.url, alt: '', draggable: false }), c.land ? h('b', null, n.name) : null) : plainCover(n); }; // the first page of the file; a coloured cover when that page is empty or not here yet
+const plainCover = n => h('div', { class: 'cover k-' + n.cover.k, 'data-nb': n.id, style: `--c:${n.cover.c};--t:${lum(n.cover.c) > .55 ? '#16181f' : '#fff'}` }, h('b', null, n.name));
 const lum = c => { const v = c.length < 7 ? [...c.slice(1, 4)].map(x => parseInt(x + x, 16)) : [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return (v[0] * .299 + v[1] * .587 + v[2] * .114) / 255; };
 const ago = t => { const d = (Date.now() - t) / 6e4; return d < 1 ? 'เมื่อสักครู่' : d < 60 ? `${d | 0} นาทีก่อน` : d < 1440 ? `${d / 60 | 0} ชม.ก่อน` : new Date(t).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }); };
 function drawLibrary() {
@@ -44,7 +46,8 @@ function drawLibrary() {
   const subs = query || f.kind === 'fav' || f.kind === 'trash' ? [] : [...S.folders.values()].filter(x => x.parent === (f.id || null));
   $('#grid').replaceChildren(...(query || f.kind === 'fav' || f.kind === 'trash' ? [] : [h('button', { type: 'button', class: 'book newtile', onclick: e => newMenu(e.currentTarget) }, h('div', null, icon('plus', 38)), h('span', { class: 'nm' }, 'สร้างใหม่'))]), ...subs.map(x => h('button', { type: 'button', class: 'book fold', onclick: () => library({ kind: 'folder', id: x.id }) }, h('div', { class: 'folder' }), h('span', { class: 'nm' }, x.name), h('small', null, [...S.notebooks.values()].filter(n => n.folder === x.id && !n.trashed).length + ' เล่ม'))),
     ...l.map(n => h('div', { class: 'book' }, h('button', { type: 'button', class: 'open', 'aria-label': 'เปิด ' + n.name, onclick: () => n.trashed ? toast('กู้คืนก่อนถึงจะเปิดได้') : go('open_notebook', { notebook_id: n.id }) }, cover(n)), h('div', { class: 'cap' }, h('div', null, h('span', { class: 'nm' }, n.name), h('small', null, `${n.pages.length} หน้า · ${ago(n.updated)}`)), btn(n.fav ? 'star' : 'more', 'ตัวเลือกของ ' + n.name, e => bookMenu(e.currentTarget, n), { class: 'ib' + (n.fav ? ' fav' : '') })))));
-  const none = !l.length && !subs.length; $('#none').hidden = !none; if (none) $('#none').replaceChildren(...(query ? [h('p', null, 'ไม่พบชื่อสมุดที่ตรงกัน')] : f.kind === 'trash' ? [h('p', null, 'ถังขยะว่าง')] : f.kind === 'fav' ? [h('p', null, 'กดปุ่มใต้สมุด แล้วเลือก “ใส่รายการโปรด”')] : [h('div', { class: 'cover k-plain', style: '--c:#ffd43b;--t:#16181f' }, h('b', null, 'เล่มแรก')), h('p', null, 'ยังไม่มีสมุด เริ่มเล่มแรก นำเข้า PDF หรือให้ AI จัดให้'), h('div', { class: 'row' }, h('button', { type: 'button', class: 'pri', onclick: newBook }, 'สร้างสมุด'), h('button', { type: 'button', class: 'sec', onclick: () => imp(filterOf()) }, 'นำเข้าไฟล์'))]));
+  Covers.watch(document.querySelectorAll('#grid [data-nb]'), id => { const n = S.notebooks.get(id), old = $(`#grid [data-nb="${id}"]`); if (n && old) old.replaceWith(cover(n)); });
+  const none = !l.length && !subs.length; $('#none').hidden = !none; if (none) $('#none').replaceChildren(...(query ? [h('p', null, 'ไม่พบชื่อสมุดที่ตรงกัน')] : f.kind === 'trash' ? [h('p', null, 'ถังขยะว่าง')] : f.kind === 'fav' ? [h('p', null, 'กดปุ่มใต้สมุด แล้วเลือก “ใส่รายการโปรด”')] : [h('div', { class: 'cover k-plain', style: '--c:#ffd43b;--t:#16181f' }, h('b', null, 'เล่มแรก')), h('p', null, 'ยังไม่มีสมุด เริ่มเล่มแรก หรือนำเข้า PDF'), h('div', { class: 'row' }, h('button', { type: 'button', class: 'pri', onclick: newBook }, 'สร้างสมุด'), h('button', { type: 'button', class: 'sec', onclick: () => imp(filterOf()) }, 'นำเข้าไฟล์'))]));
   const R = $('#results'); R.hidden = !query; if (query) R.replaceChildren(...(hits ? hits.filter(x => x.page).map(x => h('button', { type: 'button', class: 'hit', onclick: () => go('open_notebook', { notebook_id: x.notebook_id, page: x.page }) }, h('b', null, `${x.notebook} หน้า ${x.page}`), h('span', null, x.excerpt))) : [h('p', null, 'กำลังค้นในหน้า…')]));
 }
 function drawDecks() {
@@ -107,7 +110,7 @@ function startDrive() {
 async function leave() {
   await flush(); await Promise.all([Sync.now(), Talks.now()]); const n = Sync.status.left, c = await Talks.waiting();
   const v = await dialog('ออกจากระบบ?', h('div', null, h('p', null, n ? `ยังมี ${n} รายการที่ไม่ได้ส่งขึ้นบัญชี ถ้าลบสำเนาในเครื่องตอนนี้ รายการเหล่านั้นจะหาย` : 'สมุดทั้งหมดอยู่ในบัญชีแล้ว ถ้าใช้เครื่องร่วมกับคนอื่น ให้ลบสำเนาในเครื่องนี้ด้วย'), c > 0 && h('p', null, `แชต AI ${c} เรื่องยังไม่ได้ขึ้น Google Drive ถ้าลบสำเนา แชตเหล่านั้นจะหาย`), Sync.keysKept() && h('p', null, 'คีย์ AI ยังเก็บอยู่ในบัญชี ถ้าจะลบออกด้วย ให้ปิด "จำคีย์ไว้ในบัญชี" ในหน้าตั้งค่าก่อน')), [['ยกเลิก', null], ...(n ? [] : [['ออกและลบสำเนา', 'forget']]), ['ออก เก็บสำเนาไว้', 'keep']]);
-  if (v) await Sync.signOut(v === 'forget', AI.wipe).catch(e => toast(e.message));
+  if (v) await Sync.signOut(v === 'forget', () => Promise.all([AI.wipe(), Covers.destroy()])).catch(e => toast(e.message));
 }
 async function offerMove() {
   const n = await localBooks().catch(() => 0); if (!n) return;
@@ -157,10 +160,11 @@ function colors(at, n, add) { // choosing in the panel changes the colour in use
 const dot = (c, n) => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': 'สี ' + c, 'aria-pressed': String(colorNow(n) === c), onclick: e => colorNow(n) === c ? colors(e.currentTarget, n) : go('set_tool', { tool: n, color: c }) });
 function options(at, n) {
   const t = E.T[n], set = (k, v) => { E.setTool(n, { [k]: v }); closePop(); options($(`#rail [data-t=${n}]`), n); }, seg = (k, l) => h('div', { class: 'seg' }, l.map(([v, x]) => h('button', { type: 'button', 'aria-pressed': String(t[k] === v), onclick: () => set(k, v) }, x)));
+  const pics = (l, on, f) => h('div', { class: 'seg pics' }, l.map(([v, x, ic]) => h('button', { type: 'button', title: x, 'aria-label': x, 'aria-pressed': String(on(v)), onclick: () => f(v) }, icon(ic || v, 28))));
   if (['hand', 'lasso', 'laser'].includes(n)) return; if (E.kindOf(n) === 'pen' || ['marker', 'note', 'tape'].includes(n)) return colors(at, n);
   if (n === 'ask') return popover(at, h('div', { class: 'optsbox' }, h('b', null, 'วงถาม AI'), seg('auto', [[false, 'แนบรูป รอพิมพ์แล้วกดส่ง'], [true, 'วงแล้วส่งเลย']]), h('small', null, 'วงรอบโจทย์หรือรูป ส่วนที่วงจะไปเป็นรูปแนบในช่องข้อความของ AI และไม่มีเส้นติดบนหน้า')));
   popover(at, h('div', { class: 'optsbox' }, h('b', null, E.TOOLS[n]),
-    n === 'shape' ? [seg('k', [['rect', 'สี่เหลี่ยม'], ['ellipse', 'วงรี'], ['triangle', 'สามเหลี่ยม'], ['line', 'เส้น'], ['arrow', 'ลูกศร']]), seg('dash', [[false, 'เส้นทึบ'], [true, 'เส้นประ']]), h('div', { class: 'seg' }, [[null, 'ไม่เติมสี'], [t.c + '33', 'เติมสี']].map(([v, x]) => h('button', { type: 'button', 'aria-pressed': String(!!t.fill === !!v), onclick: () => set('fill', v) }, x))), h('small', null, 'เคล็ดลับ: วาดด้วยปากกาแล้วค้างไว้ เส้นจะกลายเป็นรูปทรง')] : null,
+    n === 'shape' ? [pics([['rect', 'สี่เหลี่ยม'], ['ellipse', 'วงรี'], ['triangle', 'สามเหลี่ยม'], ['line', 'เส้น'], ['arrow', 'ลูกศร']], v => t.k === v, v => set('k', v)), h('div', { class: 'pair' }, pics([[false, 'เส้นทึบ', 'solid'], [true, 'เส้นประ', 'dashed']], v => !!t.dash === v, v => set('dash', v)), pics([[null, 'ไม่เติมสี', 'hollow'], [t.c + '33', 'เติมสี', 'filled']], v => !!t.fill === !!v, v => set('fill', v))), h('small', null, 'เคล็ดลับ: วาดด้วยปากกาแล้วค้างไว้ เส้นจะกลายเป็นรูปทรง')] : null,
     n === 'eraser' ? seg('mode', [['stroke', 'ลบทั้งเส้น'], ['part', 'ลบเฉพาะที่ถู']]) : null,
     n === 'text' ? [seg('font', [['sans', 'ปกติ'], ['hand', 'ลายมือ'], ['serif', 'มีหัว'], ['mono', 'โค้ด']]), seg('b', [[false, 'บาง'], [true, 'หนา']]), seg('align', [['left', 'ซ้าย'], ['center', 'กลาง'], ['right', 'ขวา']])] : null));
 }
@@ -202,10 +206,11 @@ async function start() {
   for (const k in act) $('#' + k).onclick = act[k]; for (const b of document.querySelectorAll('.ask-claude')) b.onclick = () => AI.toggle();
   ext.version = VERSION; ext.update = async () => { if (swap) return true; if (!seek) throw new Error('Updates cannot be checked here'); return !!await seek(); };
   ext.sort = by => { if (by) { sort = by; $('#sort').value = by; if (app.view === 'library') drawLibrary(); } return sort; };
-  ext.panel = (panel, t, open) => { if (panel === 'pages') togglePages(open); else if (panel === 'chat') AI.toggle(open); else if (!document.querySelector('dialog')) prefs({ account: 'me', ai: 'ai', writing: 'write', look: 'look', data: 'data' }[t] || 'write'); };
+  ext.panel = (panel, t, open) => { if (panel === 'pages') togglePages(open); else if (panel === 'chat') { if (app.view !== 'editor') throw new Error('The chat panel is only beside an open notebook'); AI.toggle(open); } else if (!document.querySelector('dialog')) prefs({ account: 'me', ai: 'ai', writing: 'write', look: 'look', data: 'data' }[t] || 'write'); };
   E.mount($('#desk')); AI.mount($('#claude')); look();
   let came = null; try { came = await boot(); } catch (e) { console.error(e); $('#loading').replaceChildren(h('p', null, 'เปิดข้อมูลสมุดไม่ได้ ตรวจอินเทอร์เน็ตแล้วโหลดหน้าใหม่'), h('button', { type: 'button', class: 'pri', onclick: () => location.reload() }, 'โหลดใหม่')); return; }
-  $('#loading').remove(); loadTabs(); look(); drawAll(); AI.adopt(); startDrive(); AI.restore();
+  $('#loading').remove(); loadTabs(); look(); drawAll(); AI.adopt(); startDrive(); AI.restore(); Covers.start(Sync.account()?.id).catch(e => console.warn('covers', e)).then(() => app.view === 'library' && drawLibrary());
+  on('change', ({ kind, id }) => { if (kind === 'notebooks' && !S.notebooks.has(id)) Covers.drop(id); else if (kind === 'pages') { const nb = S.pages.get(id)?.nb; if (nb && S.notebooks.get(nb)?.pages[0] === id) Covers.stale(nb); } });
   guard(came === 'new' ? '' : came, () => { if (came && came !== 'new') toast(came); if (Sync.account()) offerMove(); });
   on('image', id => { for (const t of document.querySelectorAll('#pages .th')) { const p = t.seen && S.pages.get(t.dataset.id); if (p?.bg === id && !thumbs.get(p.id)?.ok) { io.unobserve(t); io.observe(t); } } }); // a page of the list whose background was not there yet
   let q = 0; const soon = () => { if (!q) q = requestAnimationFrame(() => { q = 0; if (app.view === 'library') drawLibrary(); else { drawTop(); drawPages(); } }); };
@@ -222,7 +227,7 @@ addEventListener('keydown', e => {
   else if (!m) { const t = { p: E.T.last, h: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', v: 'hand', q: 'ask' }[k]; if (t) go('set_tool', { tool: t }); }
 });
 addEventListener('beforeunload', () => { flush(); });
-const VERSION = '13.20'; // the version that is running, shown in the settings. The same number as V in sw.js
+const VERSION = '13.21'; // the version that is running, shown in the settings. The same number as V in sw.js
 let swap = null, seek = null; // swap: opens the new version that is ready. seek: asks the site for one
 function versionRow() {
   const b = h('button', { type: 'button', class: 'sec', onclick: async () => {

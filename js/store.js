@@ -114,6 +114,7 @@ async function idbBackend(me = null) {
     putAsset: async (b, id = uid('as')) => { const buf = await b.arrayBuffer(); await many(['assets', 'outbox'], async set => { set('assets', id, { type: b.type, buf, ...(b.name && { name: b.name }) }); if (me) set('outbox', 'asset:' + id, { id: 'asset:' + id, kind: 'assets', n: 1 }); }); Sync.soon(); return id; },
     resend: ids => me && many(['assets', 'outbox'], async (set, get) => { for (const id of ids) if (!await get('outbox', 'asset:' + id) && await get('assets', id)) set('outbox', 'asset:' + id, { id: 'asset:' + id, kind: 'assets', n: 1 }); }),
     getAsset: async id => { const b = await self.asset(id); if (b || !me) return b; const got = await Sync.download(id), buf = await got.arrayBuffer(); await q('assets', 'readwrite', s => s.put({ type: got.type, buf, ...(got.name && { name: got.name }) }, id)); return got; },
+    has: id => q('assets', 'readonly', s => s.count(id)),
     // what js/sync.js needs
     asset: async id => { const r = await q('assets', 'readonly', s => s.get(id)); return r && (r.name ? new File([r.buf], r.name, { type: r.type }) : new Blob([r.buf], { type: r.type })); },
     outbox: () => q('outbox', 'readonly', s => s.getAll()), count: () => q('outbox', 'readonly', s => s.count()), entry: id => q('outbox', 'readonly', s => s.get(id)),
@@ -235,6 +236,7 @@ export const markLoaded = nb => loaded.set(nb, Promise.resolve());
 export const putAsset = b => backend.putAsset(b);
 export const resend = async ids => { await backend.resend?.(ids); }; // files that are here but not in Drive go there again
 export const getAsset = id => backend.getAsset(id);
+export const hasAsset = async id => backend.has ? !!await backend.has(id) : true; // is the file on this device
 // The account's file store takes data files but no audio type, so a recording is kept there as JSON.
 export const asData = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(b); });
 export const fromData = s => { const k = s.indexOf(','), a = atob(s.slice(k + 1)), u = new Uint8Array(a.length); for (let i = 0; i < a.length; i++) u[i] = a.charCodeAt(i); return new Blob([u], { type: s.slice(5, k).replace(/;base64$/, '') }); };
@@ -265,6 +267,7 @@ function trim(small, most, idle = 0) { // what the last painting used stays, eve
   for (const [k, e] of l.slice(0, Math.max(0, l.length - most))) if (newest - e.used > idle) { shown.delete(k); e.cv.width = 0; }
 }
 export const failed = id => Date.now() - bad.get(id) < 15000;
+export const loadSmall = id => loadPdf(id, true, true); // a PDF page, 400 pixels wide
 export function loadImage(id) {
   if (isPdf(id)) return loadPdf(id, false, true);
   let e = imgs.get(id); if (e) return e.p;

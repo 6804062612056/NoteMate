@@ -40,7 +40,7 @@ export function tune(name, opts) { if (!TOOLS[name]) throw new Error('ไม่�
 const GAP = 26, V = { x: 0, y: 0, z: 1 };
 let base, live, bc, lc, box, W = 0, H = 0, D = 1, moving = false, tops = [], xs = [], anim = null, maxW = 1000, need = true, liveNeed = false, settle = 0, penSeen = false, penAt = 0;
 export let sel = null; // {pid, ids:Set}
-let typeNow = null, clip = null, act = null, xf = null, textEd = null, laser = [], hover = null;
+const FADE = 700; let typeNow = null, clip = null, act = null, xf = null, textEd = null, laser = [], hover = null;
 export const nbOf = () => S.notebooks.get(app.nb);
 export const pageAt = i => S.pages.get(nbOf()?.pages[i]);
 export const curPage = () => pageAt(app.page);
@@ -76,11 +76,12 @@ let flat = 'vertical'; const side = () => flat === 'horizontal';
 function relayoutPages() {
   flat = S.settings.scroll; tops = []; xs = []; let at = 0; maxW = 0; const n = nbOf(); if (!n) return; const ps = n.pages.map(id => S.pages.get(id) || { w: 1000, h: 1414 });
   for (const p of ps) maxW = Math.max(maxW, p.w);
-  for (const p of ps) { const room = side() ? Math.max(p.w + 60, W / whole(p)) : 0; xs.push(side() ? at + (room - p.w) / 2 : (maxW - p.w) / 2); tops.push(side() ? 0 : at); at += side() ? room : p.h + GAP; }
+  for (const p of ps) { const room = side() ? Math.max(p.w + 60, W / least(p)) : 0; xs.push(side() ? at + (room - p.w) / 2 : (maxW - p.w) / 2); tops.push(side() ? 0 : at); at += side() ? room : p.h + GAP; }
   tops.end = at; app.page = Math.max(0, Math.min(app.page, n.pages.length - 1));
 }
 // The zoom at which a page is seen whole. A tall page on a wide tablet would get too small to write on, so there it fills the width.
 const mouse = matchMedia('(hover:hover) and (pointer:fine)');
+function least(p) { return !W || !p ? 1 : Math.min(1.25, (W - 24) / p.w, (H - 30) / p.h); } // the whole page on screen: zooming out may go this far on any device
 function whole(p) { if (!W || !p) return 1; const w = (W - 24) / p.w, all = Math.min(w, (H - 30) / p.h); return Math.min(1.25, !mouse.matches && all * p.w < W * .6 ? w : all); }
 export function openView(i = 0) { select(null); app.page = i; relayoutPages(); fit(); goTo(i); }
 export function fit() { if (!W || !maxW) return; const pad = Math.max(12, Math.min(90, (W - 700) * .25)); V.z = (W - pad * 2) / maxW; if (V.z > 1.25) V.z = 1.25; if (side()) V.z = whole(curPage()); V.x = side() ? midX(app.page) : (maxW - W / V.z) / 2; V.fit = true; clampV(); redraw(); emit('view'); }
@@ -110,8 +111,8 @@ function snap(from, dx = 0, vx = 0) {
   if (p.w * z <= W) { if (dx < -W * .16 || vx < -6) i++; else if (dx > W * .16 || vx > 6) i--; }
   else if (V.x + vw > xs[i] + p.w + W * .12 / z) i++; else if (V.x < xs[i] - W * .12 / z) i--;
   i = Math.max(0, Math.min(xs.length - 1, i)); const q = pageAt(i); if (!q) return;
-  const zw = whole(q); if (V.z < zw * .995 || (V.fit && Math.abs(V.z - zw) > .001)) { // smaller than whole springs back to whole
-    app.page = i; V.fit = true; emit('view'); anim = { x: midX(i, zw), y: q.h * zw > H ? -14 / zw : (q.h - H / zw) / 2, z: zw }; if (matchMedia('(prefers-reduced-motion:reduce)').matches) land(); return;
+  const zw = V.fit ? whole(q) : least(q); if (V.z < zw * .995 || (V.fit && Math.abs(V.z - zw) > .001)) { // smaller than the whole page springs back to it
+    app.page = i; V.fit = Math.abs(zw - whole(q)) < .001; emit('view'); anim = { x: midX(i, zw), y: q.h * zw > H ? -14 / zw : (q.h - H / zw) / 2, z: zw }; if (matchMedia('(prefers-reduced-motion:reduce)').matches) land(); return;
   }
   const lo = xs[i] - m, hi = xs[i] + q.w - vw + m, x = q.w * z <= W ? midX(i) : i > from ? lo : i < from ? hi : Math.max(lo, Math.min(hi, V.x));
   app.page = i; emit('view'); if (Math.abs(x - V.x) * z < .5 && i === from) return;
@@ -162,9 +163,9 @@ function paintLive() {
   }
   if (hover && T.tool === 'eraser') { lc.setTransform(D, 0, 0, D, 0, 0); lc.strokeStyle = '#7a7f8c'; lc.lineWidth = 1.5; lc.beginPath(); lc.arc(hover.x, hover.y, T.eraser.w / 2 * V.z, 0, 7); lc.stroke(); }
   if (laser.length) {
-    const now = performance.now(); laser = laser.filter(q => now - q.t < 1100); lc.lineCap = 'round'; lc.strokeStyle = T.laser.c;
-    for (let i = 1; i < laser.length; i++) { const a = laser[i - 1], b = laser[i]; if (b.start || !at(b.pid)) continue; const f = 1 - (now - b.t) / 1100; lc.globalAlpha = f; lc.lineWidth = 7 * f / V.z + 1; lc.beginPath(); lc.moveTo(a.x, a.y); lc.lineTo(b.x, b.y); lc.stroke(); }
-    lc.globalAlpha = 1; liveNeed = laser.length > 0;
+    const now = performance.now(); for (const l of laser) if (!l.end && act?.ray !== l) l.end = now; laser = laser.filter(l => !l.end || now - l.end < FADE); lc.lineCap = lc.lineJoin = 'round'; lc.strokeStyle = T.laser.c; // a line stays while the pen is down, then fades as one
+    for (const { pid, p: q, end } of laser) { if (!at(pid)) continue; lc.globalAlpha = end ? 1 - (now - end) / FADE : 1; lc.lineWidth = 5 / V.z; lc.beginPath(); lc.moveTo(...q[0]); for (let i = 1; i < q.length - 1; i++) lc.quadraticCurveTo(...q[i], (q[i][0] + q[i + 1][0]) / 2, (q[i][1] + q[i + 1][1]) / 2); lc.lineTo(...q.at(-1)); lc.stroke(); }
+    lc.globalAlpha = 1; liveNeed = laser.some(l => l.end);
   }
 }
 function loop() {
@@ -360,7 +361,7 @@ function begin(e, q) {
   else if (T.tool === 'tape') act.item = { t: 'tape', c: o.c, w: o.w, p: [x, y, x + 1, y] };
   else if (T.tool === 'eraser') { act.cut = new Set(); act.extra = new Map(); erase(x, y); }
   else if (T.tool === 'lasso' || T.tool === 'ask') { select(null); act.lasso = [[x, y]]; }
-  else if (T.tool === 'laser') { laser.push({ x, y, pid: p.id, t: performance.now(), start: true }); }
+  else if (T.tool === 'laser') laser.push(act.ray = { pid: p.id, p: [[x, y]], end: 0 });
   liveNeed = true;
 }
 function move(e) {
@@ -394,7 +395,7 @@ function drag(e, q, shift) {
     if (shift && k !== 'line' && k !== 'arrow') { const m = Math.max(Math.abs(dx), Math.abs(dy)); dx = Math.sign(dx) * m; dy = Math.sign(dy) * m; }
     a.item = { ...a.item, p: shapePts(k, a.sx, a.sy, a.sx + dx, a.sy + dy) };
   } else if (a.item) { const flat = Math.abs(y - a.sy) < 18; a.item = { ...a.item, p: [a.sx, a.sy, x, flat ? a.sy : y] }; }
-  else if (a.cut) erase(x, y); else if (a.lasso) a.lasso.push([x, y]); else if (T.tool === 'laser') laser.push({ x, y, pid: a.pid, t: performance.now() });
+  else if (a.cut) erase(x, y); else if (a.lasso) a.lasso.push([x, y]); else if (a.ray) a.ray.p.push([x, y]);
 }
 export const shapePts = (k, x, y, X, Y) => k === 'rect' ? [x, y, X, y, X, Y, x, Y] : k === 'triangle' ? [(x + X) / 2, y, X, Y, x, Y] : k === 'ellipse' ? [(x + X) / 2, (y + Y) / 2, X, (y + Y) / 2, (x + X) / 2, Y] : [x, y, X, Y];
 let hold = 0;
