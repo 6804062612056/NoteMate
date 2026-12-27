@@ -2,6 +2,8 @@
 // To keep the list short, a new x.0 takes in the small versions before it: 5.0 lists what 4.1, 4.2 and so on brought, those entries go, and with: '4.1–4.6' says which they were. Leave out what a later one undid. (1, 2 and 3 were called 13, 14 and 15 until 3.6.)
 // Each line: a few words that say what it is, a |, and a short sentence. en holds the same in English.
 export const NEWS = [
+  { v: '4.1', d: '2026-12-27', fix: ['ล็อกอินในแอปบนหน้าจอโฮม|ล็อกอินด้วย Google เสร็จแล้วกลับเข้าแอป ไม่ค้างที่หน้าล็อกอิน'],
+    en: { fix: ['Signing in from the home screen app|After Google you are back in the app, no longer stuck on the sign-in page'] } },
   { v: '4.0', d: '2026-12-27', with: '3.1–3.11', add: [
     'ใช้บน iPhone|ทุกหน้าจัดใหม่ให้พอดีจอเล็ก ปุ่มใหญ่กดง่าย แชต AI เต็มจอ',
     'ภาษาอังกฤษ|เปลี่ยนเมนูและปุ่มเป็น English ได้ในธีมและหน้าตา หรือที่หน้าล็อกอิน',

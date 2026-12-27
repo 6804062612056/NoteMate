@@ -52,6 +52,7 @@ function look() {
 export function guard(message, first) {
   said = message || ''; passed = first; let wait = 0;
   addEventListener('pointerdown', () => { pens++; }, true); for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => { pens = Math.max(0, pens - 1); }, true);
+  Sync.onSigned(async here => { if (!here && !box) return; commitText(); await flush().catch(() => {}); location.reload(); }); // signed in in a window on top of this one
   addEventListener('pageshow', e => { if (e.persisted && box) location.reload(); }); // back from Google's page without signing in: the browser shows this page as it was left, with the button off
   addEventListener('offline', () => { clearTimeout(wait); wait = setTimeout(look, 4000); }); // a short gap does not interrupt the writing
   addEventListener('online', () => { clearTimeout(wait); look(); }); on('saving', () => { if (Sync.status.state === 'signin' || shown === 'again') look(); }); look();

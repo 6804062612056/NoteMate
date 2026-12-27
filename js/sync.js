@@ -15,17 +15,34 @@ async function sb() {
   if (client) return client; const { createClient } = await import('../vendor/supabase.js');
   return client = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
 }
+// An app on the home screen of an iPhone may show Google's page in a window on top of itself, and stay there after the sign-in. The app below then waits for it:
+// it answers when that window asks (so the window knows that it can go), and starts again as soon as the sign-in is done, which nm_signed tells.
+let waits = 0; const line = 'BroadcastChannel' in window ? new BroadcastChannel('nm_signin') : null;
+if (line) line.onmessage = e => { if (e.data === 'anyone?' && Date.now() - waits < 1200000) line.postMessage('here'); };
+const below = () => !line ? Promise.resolve(false) : new Promise(ok => { const c = new BroadcastChannel('nm_signin'), done = v => { c.close(); ok(v); }; c.onmessage = e => { if (e.data === 'here') done(true); }; c.postMessage('anyone?'); setTimeout(done, 900, false); });
+export function onSigned(f) { // f runs when a sign-in was finished in another window. here: it was asked for in this one
+  let was = lget('nm_signed'); const look = () => { const v = lget('nm_signed'); if (v === was) return; was = v; f(Date.now() - waits < 1200000); }; setInterval(look, 1500);
+  for (const ev of ['storage', 'focus', 'pageshow']) addEventListener(ev, look); document.addEventListener('visibilitychange', look);
+}
+function leave(ok, said) { // the window on top has done its work
+  const el = document.querySelector('#loading'), p = document.createElement('p'), go = document.createElement('button'); p.textContent = ok ? 'ล็อกอินเสร็จแล้ว แตะกากบาทมุมบนซ้ายเพื่อกลับเข้าแอป' : said;
+  go.type = 'button'; go.className = 'sec'; go.textContent = 'ใช้ต่อในหน้านี้'; go.onclick = () => { location.href = location.pathname; };
+  el.replaceChildren(el.querySelector('h1'), p, go); window.close(); return new Promise(() => {});
+}
 // Coming back from Google the address holds a one-time code. Returns 'new' after a sign-in, or an error text.
 export async function finishSignIn() {
   const q = new URLSearchParams(location.search); if (!enabled || !(q.has('code') || q.has('error'))) return null;
-  let said = null; const forDrive = lget('nm_drive_ask'), was = account(); lset('nm_drive_ask', '');
+  let said = null, kept = null; const onTop = await below(), forDrive = lget('nm_drive_ask'), was = account(); lset('nm_drive_ask', '');
   if (q.has('error')) said = forDrive ? 'ยังไม่ได้เชื่อม Google Drive ลองอีกครั้ง' : q.get('error') === 'access_denied' ? 'ยกเลิกการล็อกอินแล้ว' : 'ล็อกอินไม่สำเร็จ ลองอีกครั้ง';
   else try {
     const { data, error } = await (await sb()).auth.getSession(), u = data?.session?.user; if (error || !u) throw error || new Error('no session');
     localStorage[ME] = JSON.stringify({ id: u.id, email: u.email || '' }); said = 'new';
-    if (forDrive && data.session.provider_token) { Drive.grant(u.id, data.session.provider_token); keepPass(u.id, data.session.provider_refresh_token); if (was?.id === u.id) said = 'เชื่อม Google Drive แล้ว'; }
+    if (forDrive && data.session.provider_token) { Drive.grant(u.id, data.session.provider_token); kept = keepPass(u.id, data.session.provider_refresh_token); if (was?.id === u.id) said = 'เชื่อม Google Drive แล้ว'; }
   } catch (e) { console.error('sign-in', e); said = 'ล็อกอินไม่สำเร็จ ลองอีกครั้ง'; }
-  history.replaceState(null, '', location.pathname); return said;
+  history.replaceState(null, '', location.pathname); const ok = said === 'new' || said === 'เชื่อม Google Drive แล้ว';
+  if (ok) lset('nm_signed', String(Date.now()));
+  if (onTop && kept) await Promise.race([kept, new Promise(r => setTimeout(r, 5000))]); // the window may be closed right after this
+  return onTop ? leave(ok, said) : said;
 }
 // Google's lasting permission goes to supabase/functions/drive-pass, which trades it for a new pass every hour. Without that function the person links Drive again by hand.
 async function askPass(id, body = {}) {
@@ -36,7 +53,7 @@ async function askPass(id, body = {}) {
 async function keepPass(id, save) { if (save) for (const ms of [0, 5000, 30000]) { await new Promise(ok => setTimeout(ok, ms)); try { await askPass(id, { save }); return; } catch (e) { console.warn('drive permission not kept', e.message); } } }
 if (enabled) Drive.renewWith(askPass);
 export async function signIn(drive) { // always asks for the person's Drive too. drive: the same account again, for a new pass
-  const me = account(); lset('nm_drive_ask', '1');
+  const me = account(); lset('nm_drive_ask', '1'); waits = Date.now();
   const { error } = await (await sb()).auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, scopes: Drive.SCOPE, queryParams: { access_type: 'offline', ...(drive && me ? { prompt: 'consent', login_hint: me.email, include_granted_scopes: 'true' } : { prompt: 'select_account consent' }) } } });
   if (error) throw new Error('เปิดหน้าล็อกอินไม่สำเร็จ ลองอีกครั้ง');
 }

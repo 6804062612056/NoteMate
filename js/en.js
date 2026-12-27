@@ -1247,4 +1247,6 @@ AI ทำเสร็จแล้ว=>AI is done
 พืชใช้ =>Plants use 
 แสง=>light
 น้ำขึ้นมาจากราก=>Water rises from the roots
+ล็อกอินเสร็จแล้ว แตะกากบาทมุมบนซ้ายเพื่อกลับเข้าแอป=>Signed in. Tap the X at the top left to go back to the app
+ใช้ต่อในหน้านี้=>Go on here
 `;
