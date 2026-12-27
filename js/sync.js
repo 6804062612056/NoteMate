@@ -37,8 +37,10 @@ async function keepPass(id, save) { if (save) for (const ms of [0, 5000, 30000])
 if (enabled) Drive.renewWith(askPass);
 export async function signIn(drive) { // always asks for the person's Drive too. drive: the same account again, for a new pass
   const me = account(); lset('nm_drive_ask', '1');
-  const { error } = await (await sb()).auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, scopes: Drive.SCOPE, queryParams: { access_type: 'offline', ...(drive && me ? { prompt: 'consent', login_hint: me.email, include_granted_scopes: 'true' } : { prompt: 'select_account consent' }) } } });
+  const app = window.NM_NATIVE; // inside the Android/iPad app the Google page opens in the phone's browser and comes back to the app (native/web-extra/native.js)
+  const { data, error } = await (await sb()).auth.signInWithOAuth({ provider: 'google', options: { redirectTo: app ? app.back : location.origin + location.pathname, skipBrowserRedirect: !!app, scopes: Drive.SCOPE, queryParams: { access_type: 'offline', ...(drive && me ? { prompt: 'consent', login_hint: me.email, include_granted_scopes: 'true' } : { prompt: 'select_account consent' }) } } });
   if (error) throw new Error('เปิดหน้าล็อกอินไม่สำเร็จ ลองอีกครั้ง');
+  if (app) await app.open(data.url);
 }
 export async function signOut(forget, wipe) {
   if (lget('nm_keys_todo') === 'off') { await now(); if (lget('nm_keys_todo') === 'off') throw new Error('ยังลบคีย์ออกจากบัญชีไม่สำเร็จ ต่ออินเทอร์เน็ตแล้วลองออกอีกครั้ง'); }

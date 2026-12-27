@@ -243,7 +243,7 @@ function versionRow() {
   } }, swap ? 'เปิดเวอร์ชันใหม่' : 'เช็กเวอร์ชันใหม่'); return b;
 }
 // Only after start(): a reload while a sign-in is being finished would lose it. (#sw turns this on for tests on localhost.)
-start().finally(() => { if (!window.claude?.use && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hash === '#sw')) installed(); });
+start().finally(() => { if (!window.claude?.use && !window.NM_NATIVE && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hash === '#sw')) installed(); });
 // Opens fast from a stored copy, and moves to a new version by itself: at once in the library just after opening, otherwise when the person taps the note.
 async function installed() {
   let had = !!navigator.serviceWorker.controller; const t0 = performance.now();

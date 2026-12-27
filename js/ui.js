@@ -86,6 +86,7 @@ export const pick = (accept, multiple) => new Promise(ok => {
 // A browser opens the list of files only after a tap, so the AI asks for one with this window.
 export const askFiles = pages => new Promise(ok => { const d = dialog(pages ? 'เพิ่มหน้าจากไฟล์' : 'นำเข้าไฟล์', h('div', { class: 'askfiles' }, h('p', null, pages ? 'เลือกรูปหรือ PDF ที่จะเพิ่มเป็นหน้าของสมุดนี้' : 'เลือก PDF รูป หรือไฟล์สำรอง'), h('input', { type: 'file', multiple: true, accept: pages ? 'image/*,application/pdf,.pdf' : 'application/pdf,image/*,.json,application/json,.notemate,application/octet-stream', 'aria-label': 'เลือกไฟล์' })), [['ยกเลิก', null], ['นำเข้า', true]]), i = [...document.querySelectorAll('.askfiles input')].at(-1); d.then(v => ok(v ? [...i.files] : [])); });
 export async function saveFile(blob, filename) {
+  if (window.NM_NATIVE) return window.NM_NATIVE.save(blob, filename); // the Android/iPad app cannot download, so it shares the file
   if (window.claude?.use) { const d = await window.claude.use('downloads'); if (!d) throw new Error('มุมมองนี้ดาวน์โหลดไฟล์ไม่ได้'); return d.save({ filename, data: blob }); }
   const f = new File([blob], filename, { type: blob.type });
   if (navigator.maxTouchPoints > 1 && navigator.canShare?.({ files: [f] })) { try { return await navigator.share({ files: [f] }); } catch (e) { if (e.name === 'AbortError') return; } }

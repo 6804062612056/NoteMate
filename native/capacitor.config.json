@@ -1,0 +1,10 @@
+{
+  "appId": "io.github.notemate.app",
+  "appName": "NoteMate",
+  "webDir": "www",
+  "backgroundColor": "#ffd43b",
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "SystemBars": { "insetsHandling": "native", "initialViewportFitValueHint": "cover" }
+  }
+}
