@@ -127,13 +127,16 @@ export const two = v => Math.round(v * 100) / 100;
 const mctx = document.createElement('canvas').getContext('2d');
 const seg = window.Intl?.Segmenter ? new Intl.Segmenter('th', { granularity: 'word' }) : null;
 const fontOf = i => `${i.b ? 700 : 400} ${i.size}px ${Fonts.css(i.font)}`;
+// i.glue: C(n,r), v[k+1] or f(x)dx is not cut at a bracket or a sign, and no line begins with a closing bracket or a comma. Pages made before this keep their lines.
+const TH = /[\u0e00-\u0e7f]/, glued = (l, max) => { const out = []; for (const w of l) { const p = out.at(-1); if (p && !/\s$/.test(p) && !/^\s/.test(w) && (/^[)\]},.:;!?ๆฯ%”"']/.test(w) || /[([{“]$/.test(p) || !TH.test(p.at(-1)) && !TH.test(w[0])) && mctx.measureText(p + w).width <= max) out[out.length - 1] = p + w; else out.push(w); } return out; };
 export function layout(i) {
   let l = lays.get(i); if (l) return l;
   mctx.font = fontOf(i);
   const pad = i.t === 'note' ? 18 : 0, max = Math.max(20, i.w - pad * 2), lines = [], lh = i.size * 1.5;
   for (const para of String(i.text).split('\n')) {
     let cur = '';
-    for (const w of seg ? [...seg.segment(para)].map(x => x.segment) : para.split(/(?<=\s)/)) {
+    let bits = seg ? [...seg.segment(para)].map(x => x.segment) : para.split(/(?<=\s)/); if (i.glue) bits = glued(bits, max);
+    for (const w of bits) {
       if (cur && mctx.measureText((cur + w).trimEnd()).width > max) { lines.push(cur.trimEnd()); cur = w.trimStart(); } else cur += w;
       while (mctx.measureText(cur).width > max && [...cur].length > 1) { const c = [...cur]; let n = c.length - 1; while (n > 1 && mctx.measureText(c.slice(0, n).join('')).width > max) n--; lines.push(c.slice(0, n).join('')); cur = c.slice(n).join(''); }
     }

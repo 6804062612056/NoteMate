@@ -3,7 +3,7 @@ import { getAsset } from './store.js';
 import * as K from './ink.js';
 import { isPdf, textOf } from './pdfs.js';
 
-const key = s => s.normalize('NFKC').toLowerCase().replace(/[\s\u200b-\u200d\ufeff\u00ad]/g, ''), loose = s => s.replace(/[\p{M}\p{Cc}\ufffd\ue000-\uf8ff]/gu, '');
+const key = s => s.normalize('NFKC').toLowerCase().replace(/[‘’ʼ`´]/g, "'").replace(/[“”]/g, '"').replace(/[‐-―−]/g, '-').replace(/[\s\u200b-\u200d\ufeff\u00ad]/g, ''), loose = s => s.replace(/[\p{M}\p{Cc}\ufffd\ue000-\uf8ff]/gu, '');
 const word = /[\p{L}\p{N}]/u, cx = document.createElement('canvas').getContext('2d');
 export const box = l => { const x = Math.min(...l.map(b => b.x)), y = Math.min(...l.map(b => b.y)); return { x, y, w: Math.max(...l.map(b => b.x + b.w)) - x, h: Math.max(...l.map(b => b.y + b.h)) - y }; };
 const sameLine = (a, b) => Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > Math.min(a.h, b.h) * .5;

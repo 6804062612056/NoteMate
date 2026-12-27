@@ -1,6 +1,9 @@
 // The stickers of the store, drawn here in lines and colours, so they are sharp at any size and need no picture files.
 // On a page a sticker is a picture item whose src is stk:pack/name. What was put on a page is drawn whether or not its pack is still loaded.
 // A sticker: [id, name, layers, more]. A layer: [path, fill, line colour, line width]. more: { w, h (100 by 100), edge: false (no white rim), say: [words, x, y, size, colour, tilt] }.
+import more from './stickers2.js';
+import { WAYS, RIM } from './styles.js';
+
 const K = '#3a3150', N = null;
 const ci = (x, y, r) => el(x, y, r, r), el = (x, y, a, b) => `M${x - a} ${y}a${a} ${b} 0 1 0 ${2 * a} 0a${a} ${b} 0 1 0 ${-2 * a} 0Z`;
 const rr = (x, y, w, h, r) => `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - h}a${r} ${r} 0 0 1 ${r} ${-r}Z`;
@@ -15,7 +18,7 @@ const star = (x, y, R, r, n = 5) => 'M' + Array.from({ length: n * 2 }, (_, i) =
 const BONE = ci(19, 39, 12) + ci(19, 61, 12) + ci(81, 39, 12) + ci(81, 61, 12) + 'M19 40v20h62v-20Z', tape = { w: 170, h: 44, edge: false }, long = { w: 320, h: 28, edge: false }, many = (n, step, f, from = 8) => Array.from({ length: n }, (_, i) => f(from + i * step, i)).join('');
 const memo = (c, fold) => [['M9 11H97V84L80 97H9Z', '#0000001f'], ['M6 6H94V78L76 94H6Z', c], ['M94 78H76V94Z', fold]];
 // group: the shelf that a pack stands on in the store
-export const GROUPS = ['ตกแต่งหน้าสรุป', 'วิชาเรียน', 'เรียนและแพลน', 'น่ารัก'];
+export const GROUPS = ['ตกแต่งหน้าสรุป', 'วิชาเรียน', 'เรียนและแพลน', 'น่ารัก', 'อาหารและของใช้', 'เที่ยวและกิจกรรม', 'คำพูดและเทศกาล'];
 export const PACKS = [
   { id: 'pets', name: 'เพื่อนสัตว์', group: 'น่ารัก', items: [
     ['cat', 'แมว', [body('M20 47L22 15Q23 12 26 14L46 31ZM80 47L78 15Q77 12 74 14L54 31Z', '#f7b267'), ['M26 34L27 22L36 30ZM74 34L73 22L64 30Z', '#ffc9c9'], body(el(50, 58, 35, 29), '#f7b267'), line('M50 30v9M42 31l1.500 7M58 31l-1.500 7', '#d98534', 3), ...eyes(56), blush(66), ['M47 61.500h6l-3 3.500Z', K], smile(65.5), line('M10 61l10 1.500M10 69l10-1.500M90 61l-10 1.500M90 69l-10-1.500', K, 2)]],
@@ -56,6 +59,66 @@ export const PACKS = [
     ['setsquare', 'ไม้ฉาก', [body('M13 87V17L87 87Z', '#8be8a0'), body('M30 72V53L50 72Z', '#fff', 2.4), line('M13 30h6M13 42h9M13 54h6M13 66h9M28 87v-6M41 87v-8M54 87v-6M67 87v-8', K, 2.2)]],
     ['planet', 'ดาวเคราะห์', [[ring(50, 50, 44, 13, -20), N, K, 9], [ring(50, 50, 44, 13, -20), N, '#ffd166', 5], body(ci(50, 50, 25), '#ff9ec4'), ['M28 41q20 8 44-2l2 7q-22 9-48 1Z', '#ffc4dc'], [ring(50, 50, 44, 13, -20, true), N, K, 9], [ring(50, 50, 44, 13, -20, true), N, '#ffd166', 5]]],
     ['pencil', 'ดินสอ', [body('M66 21l7-7q4-4 8 0l5 5q4 4 0 8l-7 7Z', '#ff8fa3'), body('M26 61L66 21L79 34L39 74Z', '#ffc93c'), line('M33 67L72 28', '#e09f1f', 3), body('M15 85L26 61L39 74Z', '#ffe8cc'), ['M15 85l4-9.500 5.500 5.500Z', K]]],
+  ] },
+  { id: 'tutor', name: 'ป้ายติวสอบ', group: 'เรียนและแพลน', items: [
+    ['formula', 'สูตร', [[rr(8, 10, 134, 44, 8), '#23263a'], ['M15 33l4-3 6 14 7-24h16M35 31l9 11M44 31l-9 11', N, '#ffd166', 3.2]], { ...wide, say: ['สูตร', 95, 31, 26, '#fff'] }],
+    ['meaning', 'นิยาม', [[rr(8, 10, 134, 44, 8), '#e6eeff', '#2456c9', 2.6], ['M18 20v24M25 20v24', N, '#2456c9', 3.6]], { ...wide, say: ['นิยาม', 85, 33, 28, '#2456c9'] }],
+    ['for-example', 'ตัวอย่าง', [['M8 10H120L142 32L120 54H8Z', '#06a77d'], [ci(122, 32, 4.4), '#fff']], { ...wide, say: ['ตัวอย่าง', 62, 33, 25, '#fff'] }],
+    ['try-it', 'ลองทำ', [[rr(8, 10, 134, 44, 22), '#fff', '#d02f6b', 3], ['M22 41l3-9 14-14 6 6-14 14Z', '#ffb0d0', '#d02f6b', 2.4]], { ...wide, say: ['ลองทำ', 91, 33, 23.5, '#d02f6b'] }],
+    ['answer', 'เฉลย', [['M8 14a6 6 0 0 1 6-6H136a6 6 0 0 1 6 6V50a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6Z', '#2b8a3e'], ['M20 33l8 9 14-19', N, '#fff', 5.4]], { ...wide, say: ['เฉลย', 92, 33, 30, '#fff'] }],
+    ['compare', 'เทียบกัน', [['M14 10H75V54H14a6 6 0 0 1-6-6V16a6 6 0 0 1 6-6Z', '#3a86ff'], ['M75 10H136a6 6 0 0 1 6 6V48a6 6 0 0 1-6 6H75Z', '#ff7b00']], { ...wide, say: ['เทียบกัน', 75, 33, 27, '#fff'] }],
+    ['mix-up', 'ระวังสับสน', [['M8 10H142V54H8Z', '#ffd60a'], ['M8 10h14L8 30ZM142 54h-14l14-20ZM8 10H142V15H8ZM8 49H142V54H8Z', '#3a3150']], { ...wide, say: ['ระวังสับสน', 75, 32.5, 21, K] }],
+    ['shortcut', 'วิธีลัด', [['M8 10H128L142 32L128 54H8L22 32Z', '#7b2fd0'], ['M42 14L30 34h9l-4 16 15-22h-9l5-14Z', '#ffd60a']], { ...wide, say: ['วิธีลัด', 89, 34, 23, '#fff'] }],
+  ] },
+  { id: 'health', name: 'หมอและสุขภาพ', group: 'วิชาเรียน', items: [
+    ['stethoscope', 'หูฟังหมอ', [line('M28 12v22a17 17 0 0 0 34 0V12M45 51v16a15 15 0 0 0 30 0v-8', K, 9), line('M28 12v22a17 17 0 0 0 34 0V12M45 51v16a15 15 0 0 0 30 0v-8', '#3a86ff', 4.6), body(ci(75, 50, 11), '#dfe5ef'), [ci(75, 50, 4.6), '#8e97b0'], [ci(28, 11, 4.6) + ci(62, 11, 4.6), K]]],
+    ['heart-organ', 'หัวใจคน', [body('M50 28V10h11v17', '#ef6f6c'), body('M37 33C35 18 46 12 53 20', '#5b8def'), body('M34 30C15 36 14 60 30 74C40 84 52 92 60 92C76 82 88 62 82 44C78 30 62 26 52 31C46 27 40 27 34 30Z', '#e5383b'), line('M52 32C48 46 54 60 62 72M54 48L38 58M58 60L72 54', '#a4161a', 3.4), line('M27 44q-3 8 1 15', '#ffb3b3', 4)]],
+    ['lungs', 'ปอด', [line('M50 8v30M50 36L38 48M50 36L62 48', K, 9), line('M50 8v30M50 36L38 48M50 36L62 48', '#dff3ff', 4.4), body('M42 30C26 26 10 52 11 78C12 92 28 90 40 82C45 78 45 40 42 30ZM58 30C74 26 90 52 89 78C88 92 72 90 60 82C55 78 55 40 58 30Z', '#ff9db0'), line('M37 48L24 62M34 54v18M63 48l13 14M66 54v18', '#d6496b', 3)]],
+    ['tooth', 'ฟัน', [body('M50 20C38 8 16 14 17 36C18 52 25 56 27 74C29 94 40 92 42 76C43 64 57 64 58 76C60 92 71 94 73 74C75 56 82 52 83 36C84 14 62 8 50 20Z', '#fff'), line('M28 32q1-9 10-10', '#bfe3ff', 4.6), ...eyes(40), blush(48), smile(47)]],
+    ['syringe', 'เข็มฉีดยา', [line('M14 86L30 70', '#8e97b0', 3.4), body('M27 62L56 33L68 45L39 74Z', '#dff3ff'), ['M31 64L46 49L54 57L40 71Z', '#5fdcd3'], body('M50 27L74 51', N, 7), line('M50 27L74 51', '#3a86ff', 3), line('M64 37L80 21M72 13L88 29', K, 6), line('M45 47l5 5M38 54l5 5', K, 2.2)]],
+    ['bandage', 'พลาสเตอร์', [body('M16 62L62 16a15.600 15.600 0 0 1 22 22L38 84a15.600 15.600 0 0 1-22-22Z', '#f3c79b'), body('M34 44L44 34L66 56L56 66Z', '#fff4e3', 2.2), [ci(46, 46, 2.2) + ci(54, 54, 2.2) + ci(54, 46, 2.2) + ci(46, 54, 2.2) + ci(26, 66, 1.8) + ci(34, 74, 1.8) + ci(66, 26, 1.8) + ci(74, 34, 1.8), '#b5703a']]],
+    ['pulse', 'คลื่นหัวใจ', [body(rr(8, 18, 84, 60, 9), '#23404a'), line('M14 50h18l6-14 9 30 8-24 5 8h26', '#7ddf88', 4.4), [ci(80, 28, 3.4), '#ff6b6b'], line('M34 88h32', K, 5)]],
+    ['medkit', 'กล่องยา', [line('M36 28v-8a6 6 0 0 1 6-6h16a6 6 0 0 1 6 6v8', K, 5.6), body(rr(10, 28, 80, 58, 9), '#fff'), ['M10 44h80v26H10Z', '#d9f3ee'], body('M43 40h14v10h10v14H57v10H43V64H33V50h10Z', '#2a9d8f', 2.2), line('M10 28', K)]],
+  ] },
+  { id: 'physics', name: 'ฟิสิกส์', group: 'วิชาเรียน', items: [
+    ['pendulum', 'ลูกตุ้ม', [line('M14 12h72', K, 6), line('M50 12L72 66M50 12v62M50 12L28 66', '#8e97b0', 2.6), [ci(28, 70, 9) + ci(50, 78, 9), '#d5dcff'], body(ci(73, 70, 12), '#5b8def'), [ci(69, 66, 3), '#dff3ff'], line('M34 88q16 7 32 0', '#ff7b00', 3)]],
+    ['spring', 'สปริง', [line('M18 10h64', K, 6), line('M50 10v6L30 22L70 30L30 38L70 46L30 54L50 60v6', K, 7), line('M50 10v6L30 22L70 30L30 38L70 46L30 54L50 60v6', '#a9b4cc', 3), body(rr(30, 66, 40, 26, 5), '#ff9f1c'), line('M50 73v12M45 80l5 6 5-6', '#fff', 3)]],
+    ['battery', 'ถ่าน', [body(rr(74, 38, 13, 24, 3), '#8e97b0'), body(rr(10, 26, 66, 48, 8), '#2f3350'), ['M10 34a8 8 0 0 1 8-8h22v48H18a8 8 0 0 1-8-8Z', '#ffb703'], line('M62 42v16M54 50h16', '#fff', 4), line('M18 50h14', K, 4)]],
+    ['circuit', 'วงจรไฟฟ้า', [line('M50 20H14v58h20M66 78h20V20H56', K, 4), line('M50 10v20M57 14v12', '#e5383b', 4.6), line('M34 78l4-9 7 18 7-18 7 18 7-9', '#3a86ff', 4), body(ci(86, 48, 10), '#ffe44d'), line('M80 42l12 12M92 42l-12 12', K, 2.4), [ci(14, 48, 4.4), K]]],
+    ['wave', 'คลื่น', [line('M8 50h84M12 14v72', '#a9b4cc', 2.6), line('M12 50C20 14 30 14 38 50S56 86 64 50S82 14 90 50', '#5b8def', 5.6), line('M25 20v26', '#ff7b00', 2.6), line('M20 27l5-7 5 7M20 40l5 7 5-7', '#ff7b00', 2.6)]],
+    ['prism', 'ปริซึม', [line('M4 62L36 50', '#8e97b0', 4), line('M62 46L96 40', '#ef476f', 4), line('M63 50L96 50', '#ffb703', 4), line('M65 54L96 60', '#2ec4b6', 4), line('M67 58L96 70', '#7b2fd0', 4), body('M50 16L84 78H16Z', '#dff3ffcc', 3.4), line('M38 50l24-2', '#ffffff', 3)]],
+    ['force', 'แรง', [line('M8 78h84', K, 4), body(rr(28, 42, 36, 36, 4), '#ffd166'), line('M64 60h24M80 52l9 8-9 8', '#e5383b', 5), line('M46 42V16M39 24l7-9 7 9', '#2a9d8f', 5), line('M14 86l6-8M34 86l6-8M54 86l6-8M74 86l6-8', '#8e97b0', 2.4)]],
+    ['thermometer', 'เทอร์โมมิเตอร์', [body('M40 18a10 10 0 0 1 20 0v38a19 19 0 1 1-20 0Z', '#fff'), [ci(50, 73, 12), '#e5383b'], line('M50 72V34', '#e5383b', 7), line('M66 22h10M66 32h7M66 42h10M66 52h7', K, 3)]],
+  ] },
+  { id: 'money', name: 'ธุรกิจและเงิน', group: 'วิชาเรียน', items: [
+    ['growth', 'กราฟขึ้น', [body(rr(9, 12, 82, 74, 7), '#fff'), [rr(20, 58, 12, 18, 2) + rr(38, 48, 12, 28, 2) + rr(56, 38, 12, 38, 2), '#a5e59a'], line('M18 52L38 38l14 6 26-22M66 21h13v13', '#2b8a3e', 5)]],
+    ['drop-down', 'กราฟลง', [body(rr(9, 12, 82, 74, 7), '#fff'), [rr(20, 34, 12, 42, 2) + rr(38, 46, 12, 30, 2) + rr(56, 58, 12, 18, 2), '#ffc2c7'], line('M18 24l18 16 14-6 28 28M66 63h13V50', '#d62839', 5)]],
+    ['piggy', 'กระปุกหมู', [body('M30 78v12h10V80M62 80v10h10V76', '#ff9db0'), body(el(52, 57, 35, 26), '#ffb6c4'), body('M26 40L22 24Q34 25 40 34', '#ff9db0'), body(el(20, 60, 8, 10), '#ff9db0'), [ci(18, 57, 1.8) + ci(18, 63, 1.8) + ci(34, 50, 3.4), K], line('M46 36h16', K, 4.4), body(ci(54, 18, 10), '#ffd166'), line('M54 13v10', '#b07a00', 3), line('M86 52q9-2 6-10', K, 3)]],
+    ['wallet', 'กระเป๋าเงิน', [['M22 30L70 12L76 30Z', '#a5e59a', K, 2.6], body(rr(10, 28, 78, 56, 9), '#a4673c'), line('M16 38h66', '#d79b6b', 2.6), body(rr(62, 47, 30, 20, 7), '#d79b6b'), [ci(73, 57, 4), '#ffd166']]],
+    ['receipt', 'ใบเสร็จ', [body('M22 10h56v80l-7-6-7 6-7-6-7 6-7-6-7 6-7-6-7 6Z', '#fff'), line('M31 26h38M31 38h22M31 50h26M31 66h14', '#8e97b0', 3.6), line('M62 38h7M62 50h7M58 66h11', '#2b8a3e', 3.6)]],
+    ['briefcase', 'กระเป๋าทำงาน', [line('M36 30V20a5 5 0 0 1 5-5h18a5 5 0 0 1 5 5v10', K, 5.6), body(rr(8, 30, 84, 54, 8), '#5a67d8'), line('M8 52q42 16 84 0', '#2f3a8f', 3.4), body(rr(43, 50, 14, 14, 3), '#ffd166', 2.4)]],
+    ['balance', 'ตาชั่ง', [line('M50 14v66M18 28q32-10 64 0', K, 5), body('M30 90a20 10 0 0 1 40 0Z', '#8ea2ff'), line('M20 28L8 56M20 28l12 28M80 28L68 56M80 28l12 28', '#8e97b0', 2.4), body('M5 56h30a15 13 0 0 1-30 0Z', '#ffd166'), body('M65 56h30a15 13 0 0 1-30 0Z', '#ffd166'), [ci(50, 14, 5), K]]],
+    ['shop', 'ร้านค้า', [body('M16 44h68v44H16Z', '#fff4e3'), body('M14 16h72l8 24a11 11 0 0 1-22 2a11 11 0 0 1-22 0a11 11 0 0 1-22 0a11 11 0 0 1-22-2Z', '#fff'), ['M26.500 17h13l-4 32q-8 3-8-8l-2-1ZM60.500 17h13l7 26q-6 10-14 2Z', '#ff8fa3'], line('M14 16h72l8 24a11 11 0 0 1-22 2a11 11 0 0 1-22 0a11 11 0 0 1-22 0a11 11 0 0 1-22-2Z'), body('M56 60h18v28H56Z', '#a4673c'), body(rr(24, 60, 24, 16, 2), '#bfe3ff')]],
+  ] },
+  { id: 'helper', name: 'น้องผู้ช่วย AI', group: 'น่ารัก', items: [
+    ['bot', 'น้องบอต', [line('M50 22V10', K, 3.4), body(ci(50, 9, 5), '#ffd166'), body(rr(14, 22, 72, 56, 18), '#8ea2ff'), body(rr(22, 32, 56, 34, 12), '#23263a'), [ci(38, 47, 5) + ci(62, 47, 5), '#5fdcd3'], line('M43 57q7 6 14 0', '#5fdcd3', 3), body(rr(6, 42, 8, 18, 3) + rr(86, 42, 8, 18, 3), '#5a67d8'), body('M36 78h28v10H36Z', '#d5dcff')]],
+    ['bot-idea', 'บอตปิ๊งไอเดีย', [body(rr(16, 38, 68, 50, 16), '#5fdcd3'), body(rr(24, 47, 52, 30, 11), '#23263a'), line('M34 63q4-8 8 0M58 63q4-8 8 0', '#ffe44d', 3.4), line('M45 69q5 4 10 0', '#ffe44d', 2.8), body('M50 34c-3 0-5-1-5-4c0-3-7-5-7-13a12 12 0 0 1 24 0c0 8-7 10-7 13c0 3-2 4-5 4Z', '#ffe44d'), line('M26 14l5 3M74 14l-5 3M24 26h6M76 26h-6', '#ffb703', 3.4)]],
+    ['bot-read', 'บอตอ่านหนังสือ', [line('M50 16V8', K, 3.4), [ci(50, 7, 4.4), '#ff8fa3'], body(rr(20, 15, 60, 46, 15), '#ffc8dd'), body(rr(27, 24, 46, 27, 10), '#23263a'), line('M35 40q4 4 8 0M57 40q4 4 8 0', '#fff', 3), body('M50 64Q32 54 10 60V88Q32 82 50 91Q68 82 90 88V60Q68 54 50 64Z', '#fff'), line('M50 64v27M19 68q11-2 22 3M19 76q11-2 22 3M81 68q-11-2-22 3M81 76q-11-2-22 3', '#8e97b0', 2.4)]],
+    ['bot-ok', 'บอตโอเค', [line('M46 24V14', K, 3.4), body(ci(46, 12, 4.6), '#7ddf88'), body(rr(12, 24, 66, 52, 17), '#7fcf6b'), body(rr(19, 33, 52, 32, 11), '#23263a'), [ci(34, 47, 4.4), '#fff'], line('M51 47q4-5 9 0', '#fff', 3.4), line('M38 56q7 6 14 0', '#fff', 3), body('M72 66v-9q0-7 6-13l3-8q7 0 5 12h7q4 1 3 5l-3 15q-1 4-5 4h-9Z', '#ffd9b8')]],
+    ['bot-think', 'บอตกำลังคิด', [body(rr(12, 34, 66, 52, 17), '#ffd166'), body(rr(19, 43, 52, 32, 11), '#23263a'), [ci(37, 55, 4.4) + ci(57, 55, 4.4), '#fff'], line('M41 67h11', '#fff', 3), body(ci(80, 32, 4) + ci(74, 41, 2.6), '#fff', 2), body('M60 22a9 9 0 0 1 9-11a10 10 0 0 1 18 1a8 8 0 0 1 0 15H67a7 7 0 0 1-7-5Z', '#fff', 2.4), [ci(70, 19, 2) + ci(77, 19, 2) + ci(84, 19, 2), K]]],
+    ['bot-cheer', 'บอตเชียร์สอบ', [line('M20 58L8 36M80 58l12-22', K, 6), body(ci(8, 32, 8) + ci(92, 32, 8), '#ff7d94'), line('M50 28v-9', K, 3.4), [star(50, 13, 9, 4), '#ffd60a', K, 2], body(rr(18, 28, 64, 52, 17), '#ff9f1c'), body(rr(25, 37, 50, 32, 11), '#23263a'), line('M33 51l5-5 5 5M57 51l5-5 5 5', '#fff', 3.2), ['M42 57h16a8 7 0 0 1-16 0Z', '#ff8fa3'], body('M34 80h10v9H34ZM56 80h10v9H56Z', '#d97706')]],
+    ['bot-sleep', 'บอตง่วง', [body(rr(14, 34, 64, 50, 17), '#b8a1ff'), body(rr(21, 43, 50, 31, 11), '#23263a'), line('M32 57h10M50 57h10', '#fff', 3.4), body(el(46, 66, 4, 3), '#8ea2ff', 1), line('M76 28h11L76 40h11M66 12h8l-8 9h8', '#5a67d8', 3.4)]],
+    ['bot-love', 'บอตส่งใจ', [line('M42 26V16', K, 3.4), body(ci(42, 14, 4.6), '#ff8fa3'), body(rr(10, 26, 64, 52, 17), '#bfe3ff'), body(rr(17, 35, 50, 32, 11), '#23263a'), [HEART(31, 50, .62) + HEART(53, 50, .62), '#ff6b8a'], line('M37 60q5 4 10 0', '#fff', 2.8), body(HEART(80, 68, 1.5), '#ff4d6d')]],
+  ] },
+  { id: 'arts', name: 'ศิลป์ ดนตรี กีฬา', group: 'วิชาเรียน', items: [
+    ['palette', 'จานสี', [body('M50 14C24 14 8 32 9 52C10 74 30 88 48 86C58 85 52 74 56 68C61 61 76 70 86 62C98 50 84 14 50 14Z', '#f3d2a2'), [ci(30, 40, 7), '#e5383b'], [ci(48, 28, 7), '#ffd60a'], [ci(68, 34, 7), '#2ec4b6'], [ci(26, 60, 7), '#3a86ff'], body(ci(74, 52, 5), '#fff', 2)]],
+    ['music', 'โน้ตดนตรี', [body('M34 18L82 9v58h-7V28L41 34v42h-7Z', '#7b2fd0'), body(el(30, 77, 13, 10) + el(70, 68, 13, 10), '#7b2fd0')]],
+    ['guitar', 'กีตาร์', [line('M52 46L84 12', K, 10), line('M52 46L84 12', '#a4673c', 5), body('M44 38c10-6 18 2 15 12c-2 7 5 8 2 18c-4 14-22 22-34 15C13 74 14 56 26 48c8-5 10-6 18-10Z', '#ff9f1c'), body(ci(42, 60, 8), '#6b3f1d'), line('M26 72l10 9', K, 3.6), line('M80 8l10 10', K, 4)]],
+    ['mic', 'ไมค์', [line('M24 46a26 26 0 0 0 52 0M50 72v16M34 90h32', K, 5), body(rr(34, 8, 32, 52, 16), '#d5dcff'), line('M34 26h12M34 36h12M54 26h12M54 36h12', '#5a67d8', 3), ['M34 44h32a16 16 0 0 1-32 0Z', '#8ea2ff']]],
+    ['ball', 'ลูกบอล', [body(ci(50, 50, 38), '#fff'), ['M50 34l15 11-6 18H41l-6-18Z', K], line('M50 34V14M65 45l19-7M59 63l12 17M41 63L29 80M35 45l-19-7', K, 3)]],
+    ['medal', 'เหรียญรางวัล', [body('M28 8h18l10 30H42ZM72 8H54L44 38h14Z', '#3a86ff'), body(ci(50, 62, 27), '#ffd166'), line(ci(50, 62, 20), '#e0a100', 2.4), [star(50, 62, 14, 6), '#fff8d6']]],
+    ['trophy', 'ถ้วยรางวัล', [line('M26 22H12c0 18 6 26 18 28M74 22h14c0 18-6 26-18 28', K, 5), body('M26 12h48v26c0 18-10 26-24 26S26 56 26 38Z', '#ffd166'), body('M44 64h12v12H44Z', '#e0a100'), body(rr(30, 76, 40, 14, 3), '#a4673c'), line('M36 22v16', '#fff8d6', 5)]],
+    ['camera', 'กล้องถ่ายรูป', [body('M34 26l6-11h20l6 11Z', '#5a67d8'), body(rr(8, 25, 84, 58, 10), '#8ea2ff'), body(ci(50, 54, 21), '#fff'), body(ci(50, 54, 14), '#23404a'), [ci(45, 49, 4.4), '#bfe3ff'], [ci(79, 37, 4), '#ffd166']]],
   ] },
   { id: 'mood', name: 'อารมณ์', group: 'น่ารัก', items: [
     ['happy', 'ดีใจ', [FACE, line('M27 46q6-8 12 0M61 46q6-8 12 0', K, 3.6), blush(58), body('M31 57h38q-2 19-19 19t-19-19Z', '#fff')]],
@@ -167,16 +230,26 @@ export const PACKS = [
     ['line-brush', 'เส้นพู่กัน', [['M6 15Q70 5 160 10T314 12Q240 15 160 18T10 21Q30 17 6 15Z', '#ffd23f']], long],
     ['line-flower', 'เส้นดอกไม้', [line('M6 14h120M194 14h120', '#b388eb', 2.6), [[160, 137, 183].map((x, i) => spin(5, i ? 4.4 : 6.6, x, 14).map(([a, b]) => ci(a, b, i ? 3.4 : 5)).join('')).join(''), '#cdb4f6'], [ci(160, 14, 4.4) + ci(137, 14, 2.6) + ci(183, 14, 2.6), '#ffd166']], long],
   ] },
-].map(p => ({ ...p, items: p.items.map(([id, name, layers, o]) => ({ id: `stk:${p.id}/${id}`, name, layers, w: 100, h: 100, ...o })) }));
+  ...more({ K, ci, el, rr, two, spin, line, body, eyes, blush, smile, star, HEART, wide }),
+].map(p => ({ ...p, items: p.items.map(([id, name, layers, o]) => ({ id: `stk:${p.id}/${id}`, name, layers, w: 100, h: 100, style: p.style, ...o })) }));
 
 const ALL = new Map(PACKS.flatMap(p => p.items.map(s => [s.id, s]))), ways = new Map(), way = d => { let p = ways.get(d); if (!p) ways.set(d, p = new Path2D(d)); return p; };
 export const isSticker = src => typeof src === 'string' && src.startsWith('stk:'), get = id => ALL.get(id);
 // By id, or by what it shows, in the English of the ids or the Thai of the names: 'cat', 'pets/cat', 'แมว'. Null when nothing fits.
-const ALSO = { wifi: 'router', network: 'router', internet: 'globe', world: 'globe', earth: 'globe', computer: 'laptop', cpu: 'chip', security: 'lock', password: 'lock', data: 'database', light: 'bulb', idea: 'bulb', lamp: 'bulb', book: 'books', read: 'books', clock: 'alarm', time: 'alarm', money: 'coin', baht: 'coin', history: 'scroll', king: 'crown', language: 'abc', english: 'abc', chat: 'speech', talk: 'speech', chemistry: 'flask', lab: 'flask', experiment: 'flask', physics: 'atom', space: 'planet', math: 'signs', percent: 'pie', chart: 'bars', water: 'drop', rain: 'cloud', weather: 'cloud', hot: 'fire', energy: 'fire', bacteria: 'virus', disease: 'virus', medicine: 'pill', drug: 'pill', gene: 'dna', genetics: 'dna', skeleton: 'bone', goal: 'target', write: 'pencil', pen: 'pencil', warning: 'often-wrong', wrong: 'often-wrong', key: 'important', test: 'exam', question: 'ask', thailand: 'temple', buddhism: 'temple', religion: 'temple', location: 'map', ruler: 'setsquare', geometry: 'setsquare', arrow: 'curve', stars: 'sparkle', seedling: 'plant', forest: 'tree', programming: 'code', python: 'code', lan: 'cable', ethernet: 'cable', host: 'server', tape: 'tape-yellow', 'sticky-note': 'note-yellow', note: 'note-yellow', wave: 'line-wave' };
+const ALSO = { wifi: 'router', network: 'router', internet: 'globe', world: 'globe', earth: 'globe', computer: 'laptop', cpu: 'chip', security: 'lock', password: 'lock', data: 'database', light: 'bulb', idea: 'bulb', lamp: 'bulb', book: 'books', read: 'books', clock: 'alarm', time: 'alarm', money: 'coin', baht: 'coin', history: 'scroll', king: 'crown', language: 'abc', english: 'abc', chat: 'speech', talk: 'speech', chemistry: 'flask', lab: 'flask', experiment: 'flask', physics: 'atom', space: 'planet', math: 'signs', percent: 'pie', chart: 'bars', water: 'drop', rain: 'rainy', weather: 'cloud', hot: 'fire', energy: 'fire', bacteria: 'virus', disease: 'virus', medicine: 'pill', drug: 'pill', gene: 'dna', genetics: 'dna', skeleton: 'bone', goal: 'target', write: 'pencil', pen: 'pencil', warning: 'often-wrong', wrong: 'often-wrong', key: 'important', test: 'exam', question: 'ask', thailand: 'temple', buddhism: 'temple', religion: 'temple', location: 'map', ruler: 'setsquare', geometry: 'setsquare', arrow: 'curve', stars: 'sparkle', seedling: 'plant', forest: 'tree', programming: 'code', python: 'code', lan: 'cable', ethernet: 'cable', host: 'server', tape: 'tape-yellow', 'sticky-note': 'note-yellow', note: 'note-yellow', wave: 'line-wave', cola: 'soda', ship: 'boat', cup: 'coffee', ocean: 'whale', travel: 'plane', trip: 'plane', airplane: 'plane', motorcycle: 'tuk-tuk', taxi: 'car', home: 'house', building: 'city', nurse: 'doctor', farm: 'farmer', exercise: 'dumbbell', gym: 'dumbbell', game: 'pixel-pad', present: 'gift', birthday: 'cake', christmas: 'christmas-tree', halloween: 'jack-o-lantern', songkran: 'water-gun', storm: 'thunder', lightning: 'thunder', wind: 'windy', settings: 'gear', engineering: 'gear', construction: 'helmet', geography: 'compass-rose', geology: 'earth-core', astronomy: 'telescope', insect: 'ladybug', vegetable: 'carrot', fruits: 'apple', wedding: 'ring', cold: 'snowflake', food: 'rice', cafe: 'coffee', job: 'engineer', flag: 'thai-flag', festival: 'firework' };
+// A way of drawing before or after the name asks for that one: 'neon rocket', 'ดอกไม้ สีน้ำ'. Where that way has no such thing, any other will do.
+const WAY = { watercolor: 'water', watercolour: 'water', 'สีน้ำ': 'water', crayon: 'crayon', 'สีไม้': 'crayon', pixel: 'pixel', 'พิกเซล': 'pixel', neon: 'neon', 'นีออน': 'neon', stamp: 'stamp', 'ตรายาง': 'stamp', chalk: 'chalk', 'ชอล์ก': 'chalk', doodle: 'doodle', 'ดูเดิล': 'doodle', 'ลายเส้น': 'doodle', holo: 'holo', hologram: 'holo', 'โฮโลแกรม': 'holo', flat: 'flat', 'แบบแบน': 'flat', papercut: 'paper', 'ตัดกระดาษ': 'paper', 'pop-art': 'retro', 'ป๊อปอาร์ต': 'retro', stitch: 'stitch', 'งานปัก': 'stitch', glossy: 'gloss', 'ลูกแก้ว': 'gloss', postage: 'postage', 'แสตมป์': 'postage' };
 export function match(v) {
-  const s = String(v ?? '').trim().toLowerCase().replace(/^stk:/, '').replace(/[\s_]+/g, '-'); if (!s) return null; const l = [...ALL.values()], tail = x => x.id.slice(4), last = x => tail(x).split('/')[1], also = ALSO[s] || ALSO[s.replace(/s$/, '')] || s.split('-').map(w => ALSO[w]).find(Boolean);
-  return (l.find(x => tail(x) === s) || l.find(x => last(x) === s || x.name.toLowerCase() === s) || l.find(x => last(x).replace(/-/g, '') === s.replace(/-|s$/g, '')) || (s.length > 2 && l.find(x => x.name.includes(s) || last(x).split('-').some(w => w.length > 2 && s.split('-').includes(w)))) || also && l.find(x => last(x) === also)) || null;
+  const s = String(v ?? '').trim().toLowerCase().replace(/^stk:/, '').replace(/[\s_]+/g, '-'); if (!s) return null; const all = [...ALL.values()], w = Object.keys(WAY).find(w => s !== w && (s.startsWith(w + '-') || s.endsWith('-' + w)));
+  if (w && !all.some(x => x.id.slice(4).split('/')[1] === s || x.name.toLowerCase().replace(/ /g, '-') === s)) { const rest = s.startsWith(w) ? s.slice(w.length + 1) : s.slice(0, -w.length - 1); return seek(rest, all.filter(x => x.style === WAY[w])) || seek(rest, all); }
+  return seek(s, all);
 }
+function seek(s, l) {
+  const tail = x => x.id.slice(4), last = x => tail(x).split('/')[1], also = ALSO[s] || ALSO[s.replace(/s$/, '')] || s.split('-').map(w => ALSO[w]).find(Boolean);
+  return (l.find(x => tail(x) === s) || l.find(x => last(x) === s || x.name.toLowerCase().replace(/\s+/g, '-') === s) || l.find(x => last(x).replace(/-/g, '') === s.replace(/-|s$/g, '')) || (s.length > 2 && l.find(x => x.name.includes(s) || last(x).split('-').some(w => w.length > 2 && s.split('-').includes(w)))) || also && l.find(x => last(x) === also)) || null;
+}
+// The names for the AI, short: what all of a pack begin with is written once, as in frame-(cloud ticket film).
+export const names = () => PACKS.map(p => { const l = p.items.map(s => s.id.split('/')[1]), a = l[0].split('-')[0] + '-'; return l.every(n => n.startsWith(a)) ? `${a}(${l.map(n => n.slice(a.length)).join(' ')})` : l.join(' '); }).join(', ');
 export const FONT = 'Mali, "Noto Sans Thai", cursive';
 // These reach the side of their box with their white rim, so they are drawn a little smaller: a page and a picture cut off what is outside the box.
 const SNUG = { 'stk:deco/rainbow': .95, 'stk:bio/virus': .95, 'stk:bio/microscope': .95, 'stk:bio/dna': .96, 'stk:math/compass': .96, 'stk:world/crown': .96, 'stk:science/planet': .98, 'stk:deco/cloud': .98, 'stk:math/bars': .98, 'stk:tape/tape-grid': .98 };
@@ -184,14 +257,20 @@ const SNUG = { 'stk:deco/rainbow': .95, 'stk:bio/virus': .95, 'stk:bio/microscop
 export function paint(c, id, w, h) {
   const s = ALL.get(id); c.save(); if (!s) { c.fillStyle = 'rgba(128,128,128,.18)'; c.fillRect(0, 0, w, h); return c.restore(); } // from a later version of the app
   c.scale(w / s.w, h / s.h); const k = SNUG[id]; if (k) { c.translate(s.w * (1 - k) / 2, s.h * (1 - k) / 2); c.scale(k, k); } c.lineJoin = c.lineCap = 'round';
-  if (s.edge !== false) for (const [more, col] of [[8.4, '#c5cad8'], [6.8, '#ffffff']]) { c.strokeStyle = c.fillStyle = col; for (const [d, fill, , lw = 0] of s.layers) { c.lineWidth = lw + more; c.stroke(way(d)); if (fill) c.fill(way(d)); } } // the rim of something cut out, with a thin line round it
+  if (s.style) { c.translate(s.w * .025, s.h * .025); c.scale(.95, .95); }
+  if (s.edge !== false && (!s.style || s.style in RIM)) for (const [more, col] of [[8.4, '#c5cad8'], [6.8, '#ffffff']]) { // the rim of something cut out, with a thin line round it
+    c.strokeStyle = c.fillStyle = col; for (const [d, fill, , lw = RIM[s.style] || 0] of s.layers) { c.lineWidth = lw + more; c.stroke(way(d)); if (fill) c.fill(way(d)); }
+    if (s.big) { c.font = `700 ${s.say[3]}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 5 + more; c.strokeText(s.say[0], s.say[1], s.say[2]); }
+  }
+  if (s.style) { const m = c.getTransform(); WAYS[s.style](c, s, way, Math.hypot(m.a, m.b), FONT); return c.restore(); }
   for (const [d, fill, col, lw] of s.layers) { if (fill) { c.fillStyle = fill; c.fill(way(d)); } if (col) { c.strokeStyle = col; c.lineWidth = lw; c.stroke(way(d)); } }
   if (s.say) { const [t, x, y, size, col] = s.say; c.font = `700 ${size}px ${FONT}`; c.fillStyle = col; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, x, y); }
   c.restore();
 }
 // The sticker as a picture, for whatever needs one. Kept, since the same few are asked for again and again.
+// Each takes up to 640 KB, so only the ones used last are kept.
 const pics = new Map();
-export function canvas(id) { let cv = pics.get(id); if (cv) return cv; const s = ALL.get(id) || { w: 100, h: 100 }, k = 400 / Math.max(s.w, s.h); cv = document.createElement('canvas'); cv.width = Math.round(s.w * k); cv.height = Math.round(s.h * k); paint(cv.getContext('2d'), id, cv.width, cv.height); pics.set(id, cv); return cv; }
+export function canvas(id) { let cv = pics.get(id); if (cv) { pics.delete(id); pics.set(id, cv); return cv; } if (pics.size > 90) pics.delete(pics.keys().next().value); const s = ALL.get(id) || { w: 100, h: 100 }, k = 400 / Math.max(s.w, s.h); cv = document.createElement('canvas'); cv.width = Math.round(s.w * k); cv.height = Math.round(s.h * k); paint(cv.getContext('2d'), id, cv.width, cv.height); pics.set(id, cv); return cv; }
 globalThis.document?.fonts?.addEventListener?.('loadingdone', () => pics.clear()); // the words may have waited for their font
 // The same shape that a saved piece has, so that both are put on a page in one way.
 export const piece = s => ({ id: s.id, name: s.name, built: true, w: s.w * 1.5, h: s.h * 1.5, items: [{ id: s.id, t: 'img', x: 0, y: 0, w: s.w * 1.5, h: s.h * 1.5, src: s.id }] });

@@ -10,18 +10,24 @@ import { go } from './go.js';
 import { h, icon, btn, sheet, toast, leave, touchy } from './ui.js';
 
 export function styleTile(t) { const d = h('span', { class: 'tile' }, h('i', { class: 'ts' }, h('u'), h('u'), h('u')), h('i', { class: 'tm' }, h('b', null, t.name), h('span', { class: 'tb' }, h('u'), h('u'), h('u')), h('em'))); return Looks.dress(d, t.id); }
-function stickerPic(s, px = 72) { const cv = h('canvas', { width: px * 2, height: px * 2 }), c = cv.getContext('2d'), k = px * 1.84 / Math.max(s.w, s.h); c.translate(px - s.w * k / 2, px - s.h * k / 2); Stickers.paint(c, s.id, s.w * k, s.h * k); return cv; }
+function stickerPic(s, px = 72, cv = h('canvas', { width: px * 2, height: px * 2 })) { const c = cv.getContext('2d'), k = px * 1.84 / Math.max(s.w, s.h); c.translate(px - s.w * k / 2, px - s.h * k / 2); Stickers.paint(c, s.id, s.w * k, s.h * k); return cv; }
+
+// In the store there are hundreds: each is drawn when it comes near the screen, a few at a time, and until then only its place is kept.
+const todo = new Map(), near = globalThis.IntersectionObserver && new IntersectionObserver(l => { for (const e of l) if (e.isIntersecting) { near.unobserve(e.target); const s = todo.get(e.target); todo.delete(e.target); if (s) stickerPic(s, 72, e.target); } }, { rootMargin: '500px' });
+function later(s) { const cv = h('canvas', { width: 144, height: 144 }); if (near) { todo.set(cv, s); near.observe(cv); } else stickerPic(s, 72, cv); return cv; }
+const forget = () => { near?.disconnect(); todo.clear(); };
+const plain = s => s.toLowerCase().replace(/[\s-]+/g, ''), hits = (id, q) => { const p = pack(id); return [p.name, p.group, p.id, p.style || '', ...p.items.flatMap(s => [s.name, s.id.split('/')[1]])].some(n => plain(n).includes(q)); };
 
 const TABS = { stickers: ['sticker', 'แตะที่สติกเกอร์เพื่อดูตัวอย่าง โหลดแล้วอยู่ที่ปุ่มสติกเกอร์บนแถบเครื่องมือ'], papers: ['pages', 'แตะที่กระดาษเพื่อดูตัวอย่าง โหลดแล้วอยู่ในตัวเลือกกระดาษ ตอนสร้างสมุด เพิ่มหน้า หรือเปลี่ยนกระดาษ'], themes: ['shape', 'โหลดแล้วอยู่ในตั้งค่า หัวข้อธีมและหน้าตา'] };
 const pack = id => Stickers.PACKS.find(p => p.id === id), groupOf = id => Papers.GROUPS.find(g => id in g[1])[0];
 // What a thing looks like on its card
 const ART = {
-  stickers: (id, look) => h('button', { type: 'button', class: 'art stks', 'aria-label': 'ดูตัวอย่าง ' + pack(id).name, onclick: e => look(id, Math.max(0, [...e.currentTarget.children].indexOf(e.target))) }, pack(id).items.map(s => stickerPic(s))),
+  stickers: (id, look) => h('button', { type: 'button', class: 'art stks', 'aria-label': 'ดูตัวอย่าง ' + pack(id).name, onclick: e => look(id, Math.max(0, [...e.currentTarget.children].indexOf(e.target))) }, pack(id).items.map(s => later(s))),
   papers: (id, look) => h('button', { type: 'button', class: 'art', 'aria-label': 'ดูตัวอย่าง ' + Goods.nameOf('papers', id), onclick: () => look(id) }, pic(id, 'white', 1000, 1414)),
   themes: id => styleTile(Looks.THEMES.find(t => t.id === id)),
 };
 const USE = { themes: ['ใช้ธีมนี้', id => go('update_settings', { style: id }).then(() => toast('เปลี่ยนธีมแล้ว')), id => Looks.now().style === id && 'ใช้อยู่'] }; // what can be put to use from here
-let tab = 'stickers', redraw = null, peeking = null; // the two that are open now: the page of the store, and the window of the large picture
+let tab = 'stickers', asked = '', redraw = null, peeking = null; // the two that are open now: the page of the store, and the window of the large picture
 const both = () => { redraw?.(); peeking?.(); };
 const load = (kind, id) => { Goods.get(kind, [id]); toast(`โหลด “${Goods.nameOf(kind, id)}” แล้ว`); both(); };
 function acts(kind, id, cls = 'sec') { // loading it, or what can be done with it when it is loaded
@@ -84,7 +90,11 @@ export function open(first) {
   function draw() {
     const y = room.scrollTop, l = Goods.list(tab), every = (tab === 'stickers' ? Stickers.GROUPS.flatMap(g => l.filter(([id]) => pack(id).group === g)) : l).map(x => x[0]);
     nav.replaceChildren(...Object.entries(Goods.KINDS).map(([k, t]) => h('button', { type: 'button', class: 'nav', 'data-k': k, 'aria-current': k === tab ? 'true' : null, onclick: () => { tab = k; draw(); room.scrollTop = 0; play(pane, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], 200); } }, icon(TABS[k][0], 22), h('span', null, t), Goods.taken(k).length ? h('small', null, Goods.taken(k).length) : null)));
-    pane.replaceChildren(h('div', { class: 'shophead' }, h('h3', null, Goods.KINDS[tab]), h('small', null, TABS[tab][1])), ...(tab === 'papers' ? Papers.GROUPS.map(([g, x]) => part(tab, g, l.filter(([id]) => id in x), every)) : tab === 'stickers' ? Stickers.GROUPS.map(g => part(tab, g, l.filter(([id]) => pack(id).group === g), every)) : [part(tab, `ทั้งหมด ${l.length} แบบ`, l, every)])); room.scrollTop = y;
+    const box = h('div', { class: 'shelves' }), fill = () => {
+      forget(); const q = plain(asked), some = tab === 'stickers' && q ? l.filter(([id]) => hits(id, q)) : l;
+      box.replaceChildren(...(tab === 'papers' ? Papers.GROUPS.map(([g, x]) => part(tab, g, l.filter(([id]) => id in x), every)) : tab === 'stickers' ? some.length ? Stickers.GROUPS.map(g => part(tab, g, some.filter(([id]) => pack(id).group === g), every)) : [h('small', null, `ไม่มีสติกเกอร์ชื่อ “${asked}” ลองคำอื่น หรือบอก AI ให้ทำจากรูปได้`)] : [part(tab, `ทั้งหมด ${l.length} แบบ`, l, every)]));
+    };
+    fill(); pane.replaceChildren(h('div', { class: 'shophead' }, h('h3', null, Goods.KINDS[tab]), h('small', null, TABS[tab][1])), tab === 'stickers' ? h('input', { type: 'search', id: 'find-sticker', value: asked, placeholder: `ค้นใน ${l.length} ชุด เช่น แมว สีน้ำ นีออน`, 'aria-label': 'ค้นหาสติกเกอร์', autocomplete: 'off', oninput: e => { asked = e.target.value; fill(); } }) : '', box); room.scrollTop = y;
   }
-  return sheet('prefs shop', 'ร้านค้า', (d, close) => { Looks.dress(d); redraw = draw; d.redraw = () => { Looks.dress(d); draw(); }; draw(); return [h('aside', null, h('header', null, btn('back', 'กลับ', close), h('h2', null, 'ร้านค้า')), nav, h('small', { class: 'free' }, 'ฟรีทุกอย่าง และตามไปทุกเครื่องที่ล็อกอิน')), room]; }).then(() => { redraw = null; });
+  return sheet('prefs shop', 'ร้านค้า', (d, close) => { Looks.dress(d); redraw = draw; d.redraw = () => { Looks.dress(d); draw(); }; draw(); return [h('aside', null, h('header', null, btn('back', 'กลับ', close), h('h2', null, 'ร้านค้า')), nav, h('small', { class: 'free' }, 'ฟรีทุกอย่าง และตามไปทุกเครื่องที่ล็อกอิน')), room]; }).then(() => { redraw = null; asked = ''; forget(); });
 }
