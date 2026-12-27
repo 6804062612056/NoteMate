@@ -2,6 +2,7 @@
 // Counts are kept as { month: { service: { model: { notebook: [calls, in, cached, out, written, cost] } } } }. cached is the part of in that the service read from its cache, written the part that it put there, cost is in millionths of a dollar.
 // Until 1.31 a count had only its first four numbers; whole() works out the rest.
 // Each device adds to its own counts only, in localStorage, and puts a copy in the settings, which sync. The total is the sum over devices, so two devices never overwrite each other.
+import * as Lang from './lang.js';
 import { S, on, emit, uid, saveSettings } from './store.js';
 import * as Sync from './sync.js';
 import { h, line, group } from './ui.js';
@@ -57,13 +58,13 @@ export function report(month) { // for the AI's command
 }
 
 // ---------- the page ----------
-const full = n => n.toLocaleString('th-TH'), short = n => n < 1e6 ? full(n) : (n / 1e6).toLocaleString('th-TH', { maximumFractionDigits: n < 1e7 ? 2 : 1 }) + ' ล้าน';
-const monthName = m => new Date(m + '-15T12:00').toLocaleDateString('th-TH', { month: 'long', year: 'numeric' });
+const full = n => n.toLocaleString(Lang.locale()), short = n => n < 1e6 ? full(n) : (n / 1e6).toLocaleString(Lang.locale(), { maximumFractionDigits: n < 1e7 ? 2 : 1 }) + ' ล้าน';
+const monthName = m => new Date(m + '-15T12:00').toLocaleDateString(Lang.locale(), { month: 'long', year: 'numeric' });
 // Baht, with more digits the smaller it is. l: the rows behind it, to say when a price is not known.
-const baht = c => { const b = c / 1e6 * BAHT; return b > 0 && b < .01 ? 'ไม่ถึง 0.01 บาท' : b.toLocaleString('th-TH', b >= 100 ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' บาท'; }, dollars = c => '$' + (c / 1e6).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: c < 1e5 ? 4 : 2 });
+const baht = c => { const b = c / 1e6 * BAHT; return b > 0 && b < .01 ? 'ไม่ถึง 0.01 บาท' : b.toLocaleString(Lang.locale(), b >= 100 ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' บาท'; }, dollars = c => '$' + (c / 1e6).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: c < 1e5 ? 4 : 2 });
 const cost = x => x.l.every(r => r.free) ? 'ไม่ทราบราคา' : '≈ ' + baht(x.n[5]);
 // About what one question costs: two calls, one to read the page and one to answer, with the app's list of commands sent both times.
-export const perQuestion = model => { if (!priceOf(model)) return ''; const c = costOf(model, [2, 50000, 22000, 1800, /claude|haiku|sonnet|opus|fable|gpt/.test(model) ? 26000 : 0]), b = c / 1e6 * BAHT; return '≈ ' + (b < 1 ? b.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : b.toLocaleString('th-TH', { maximumFractionDigits: 1 })) + ' บาท'; };
+export const perQuestion = model => { if (!priceOf(model)) return ''; const c = costOf(model, [2, 50000, 22000, 1800, /claude|haiku|sonnet|opus|fable|gpt/.test(model) ? 26000 : 0]), b = c / 1e6 * BAHT; return '≈ ' + (b < 1 ? b.toLocaleString(Lang.locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : b.toLocaleString(Lang.locale(), { maximumFractionDigits: 1 })) + ' บาท'; };
 let redraw = null, period = '', view = 'folder', more = false; const opened = new Set();
 for (const ev of ['usage', 'settings']) on(ev, () => redraw?.());
 

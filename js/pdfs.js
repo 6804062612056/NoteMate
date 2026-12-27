@@ -2,7 +2,10 @@
 // and that page of the PDF is drawn from the file when it is seen. Nothing drawn here is stored.
 export const isPdf = ref => typeof ref === 'string' && ref.includes('#');
 export const fileOf = ref => ref.split('#')[0];
-const WIDE = 1.7, KEEP = 2; // pixels for each page unit; files held open at once, because one can be 50 MB
+// A phone gives a web page little memory for pictures. Past it, Safari hands out canvases that stay black, so less is kept there.
+export const phone = Math.min(screen.width, screen.height) < 500;
+export const SIZES = { s: 400, m: 1250, l: 1e4 }; // how wide a page is drawn at most: for the page list, for a page seen whole on a phone, and for reading close up
+const WIDE = 1.7, KEEP = phone ? 1 : 2; // pixels for each page unit; files held open at once, because one can be 50 MB
 
 let lib = null;
 export async function openPdf(blob) { // each file gets its own worker, so that closing it gives all of its memory back
@@ -39,17 +42,18 @@ export async function textOf(ref, load, w) {
 // One page is drawn at a time, the page asked for last first: while the person scrolls fast, that is the page in view.
 const line = []; let drawing = false;
 export const dropped = Symbol('dropped');
-export function drawPdf(ref, small, load, must) { // must: someone waits for the result, so it is never skipped
-  return new Promise((ok, no) => { line.push({ ref, small, load, must, ok, no }); const old = line.filter(x => !x.must); if (old.length > 24) { line.splice(line.indexOf(old[0]), 1); old[0].no(dropped); } next(); });
+export function drawPdf(ref, size, load, must) { // must: someone waits for the result, so it is never skipped
+  return new Promise((ok, no) => { line.push({ ref, size, load, must, ok, no }); const old = line.filter(x => !x.must); if (old.length > 24) { line.splice(line.indexOf(old[0]), 1); old[0].no(dropped); } next(); });
 }
 async function next() {
   if (drawing) return; drawing = true;
   for (let x; (x = line.pop());) {
     const [id, n] = x.ref.split('#'), f = file(id, x.load); f.busy++;
     try {
-      const { doc } = await f.p, pg = await doc.getPage(+n), { w } = sizeOf(pg), vp = pg.getViewport({ scale: (x.small ? 400 : w * WIDE) / pg.getViewport({ scale: 1 }).width }), cv = document.createElement('canvas');
+      const { doc } = await f.p, pg = await doc.getPage(+n), { w } = sizeOf(pg), vp = pg.getViewport({ scale: Math.min(SIZES[x.size], w * WIDE) / pg.getViewport({ scale: 1 }).width }), cv = document.createElement('canvas');
       cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
-      await pg.render({ canvas: cv, canvasContext: cv.getContext('2d'), viewport: vp, background: '#fff' }).promise; pg.cleanup(); x.ok(cv);
+      const c = cv.getContext('2d'); if (!c) { cv.width = 0; throw Object.assign(new Error('no memory for a PDF page'), { memory: true }); }
+      await pg.render({ canvas: cv, canvasContext: c, viewport: vp, background: '#fff' }).promise.catch(e => { cv.width = 0; throw e; }); pg.cleanup(); x.ok(cv);
     } catch (e) { x.no(e); }
     f.busy--; tidy();
   }

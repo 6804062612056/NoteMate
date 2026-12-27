@@ -1,5 +1,6 @@
 // The writing surface: scrolling pages, pencil and touch input, selection.
-import { S, app, put, tx, uid, undo, redo, on, emit, putAsset, loadImage, image } from './store.js';
+import { S, app, put, tx, uid, undo, redo, on, emit, putAsset, loadImage, image, freeImages } from './store.js';
+import { phone } from './pdfs.js';
 import * as K from './ink.js';
 import * as Fonts from './fonts.js';
 import { h, $, btn, toast, menu, popover } from './ui.js';
@@ -52,8 +53,9 @@ export const view = V;
 export function mount(el) {
   addEventListener('pagehide', keepText); document.addEventListener('visibilitychange', () => document.hidden && keepText());
   box = el; base = h('canvas'); live = h('canvas', { class: 'live' }); el.append(base, live);
-  bc = base.getContext('2d', { alpha: false }); lc = live.getContext('2d', { desynchronized: true });
-  new ResizeObserver(() => { const r = el.getBoundingClientRect(); if (!r.width) return; const first = !W, was = W; W = r.width; H = r.height; D = Math.min(devicePixelRatio || 1, 2.5); for (const c of [base, live]) { c.width = Math.round(W * D); c.height = Math.round(H * D); } if (side() && xs.length) { const o = V.x - xs[app.page]; relayoutPages(); V.x = xs[app.page] + o; } const wide = (side() ? curPage()?.w || maxW : maxW) * V.z; if (first || V.fit || (wide <= was && wide > W)) fit(); clampV(); moved(); paint(); paintLive(); }).observe(el);
+  bc = base.getContext('2d', phone ? {} : { alpha: false }); lc = live.getContext('2d', { desynchronized: !phone }); // on a phone neither may turn black: see phone in pdfs.js
+  for (const c of [base, live]) c.addEventListener('contextrestored', redraw); const again = () => { if (document.hidden) return; for (const [k, b] of bmp) if (b.cv.getContext('2d')?.isContextLost?.()) bmp.delete(k); redraw(); }; document.addEventListener('visibilitychange', again); addEventListener('pageshow', again);
+  new ResizeObserver(() => { const r = el.getBoundingClientRect(); if (!r.width) return; const first = !W, was = W; W = r.width; H = r.height; D = Math.min(devicePixelRatio || 1, 2.5); for (const c of [base, live]) { const w = Math.round(W * D), h = Math.round(H * D); if (c.width !== w) c.width = w; if (c.height !== h) c.height = h; } if (side() && xs.length) { const o = V.x - xs[app.page]; relayoutPages(); V.x = xs[app.page] + o; } const wide = (side() ? curPage()?.w || maxW : maxW) * V.z; if (first || V.fit || (wide <= was && wide > W)) fit(); clampV(); moved(); draw(); }).observe(el);
   on('settings', () => { if (flat !== S.settings.scroll && app.view === 'editor' && W) openView(app.page); });
   live.addEventListener('pointerdown', down); live.addEventListener('pointermove', move); live.addEventListener('pointerup', up); live.addEventListener('pointercancel', cancel);
   live.addEventListener('pointerleave', () => { hover = null; liveNeed = true; });
@@ -62,8 +64,9 @@ export function mount(el) {
   addEventListener('contextmenu', e => { if (panAt?.right || performance.now() - rightAt < 100) e.preventDefault(); }); // the drag may end outside the page, and Windows opens the menu there
   live.addEventListener('wheel', wheel, { passive: false });
   on('change', ({ kind, id }) => { if (app.view !== 'editor') return; if (kind !== 'folders') { if (sel) { const p = S.pages.get(sel.pid); if (!p || ![...sel.ids].some(i => p.items.some(x => x.id === i))) select(null); else placeBar(); } relayoutPages(); redraw(); } });
-  on('image', id => { for (const [k, b] of bmp) if (b.p.bg === id || b.p.items.some(i => i.src === id)) bmp.delete(k); redraw(); });
-  document.fonts?.addEventListener?.('loadingdone', () => { S.pages.forEach(p => K.relayout(p.items)); bmp.clear(); redraw(); });
+  on('image', id => { for (const [k, b] of bmp) if (b.p.bg === id || b.p.items.some(i => i.src === id)) drop(k, b); redraw(); });
+  on('memory', () => { for (const [k, b] of bmp) drop(k, b); });
+  document.fonts?.addEventListener?.('loadingdone', () => { S.pages.forEach(p => K.relayout(p.items)); for (const [k, b] of bmp) drop(k, b); redraw(); });
   requestAnimationFrame(loop);
 }
 // One step of a mouse wheel zooms by 8 percent. A pinch on a trackpad comes as many small steps and follows the fingers.
@@ -127,10 +130,11 @@ export const redraw = () => { need = liveNeed = true; };
 
 // ---------- painting ----------
 const bmp = new Map(); // page id -> {p, cv}: soft copies used while the view moves
+const drop = (k, b) => { b.cv.width = 0; bmp.delete(k); };
 function soft(p) {
-  let b = bmp.get(p.id); if (b?.p === p) { bmp.delete(p.id); bmp.set(p.id, b); return b.cv; }
-  b = { p, cv: K.pageCanvas(p, Math.min(1.5, 1900 / Math.max(p.w, p.h))) }; bmp.set(p.id, b);
-  if (bmp.size > 7) { const [k, o] = bmp.entries().next().value; o.cv.width = 0; bmp.delete(k); } return b.cv;
+  let b = bmp.get(p.id); if (b?.p === p) { bmp.delete(p.id); bmp.set(p.id, b); return b.cv; } if (b) drop(p.id, b);
+  b = { p, cv: K.pageCanvas(p, Math.min(1.5, (phone ? 1250 : 1900) / Math.max(p.w, p.h))) }; bmp.set(p.id, b);
+  if (bmp.size > (phone ? 3 : 7)) drop(...bmp.entries().next().value); return b.cv;
 }
 export const thumb = (p, w) => K.pageCanvas(p, w / p.w);
 const toPage = (c, p, i) => c.setTransform(V.z * D, 0, 0, V.z * D, (xs[i] - V.x) * V.z * D, (tops[i] - V.y) * V.z * D);
@@ -143,7 +147,8 @@ function paint() {
     toPage(bc, p, i); bc.fillStyle = 'rgba(20,22,30,.16)'; bc.fillRect(2, 3, p.w, p.h);
     bc.save(); bc.beginPath(); bc.rect(0, 0, p.w, p.h); bc.clip();
     const skip = crop?.pid === p.id ? new Set([crop.it.id]) : xf && sel?.pid === p.id ? sel.ids : act?.cut && act.pid === p.id ? act.cut : textEd?.id && textEd.pid === p.id ? new Set([textEd.id]) : null;
-    if (moving && !skip) bc.drawImage(soft(p), 0, 0, p.w, p.h);
+    let cv = null; if (moving && !skip) try { cv = soft(p); } catch { /* no memory: drawn straight onto the screen */ }
+    if (cv) bc.drawImage(cv, 0, 0, p.w, p.h);
     else { const x = V.x - xs[i], y = V.y - tops[i]; K.drawPage(bc, p, skip, { x, y, X: x + W / V.z, Y: y + H / V.z }); }
     if (act?.pid === p.id && act.extra) for (const it of act.extra.values()) for (const s of it) K.drawItem(bc, s, K.isDark(p));
     bc.restore();
@@ -172,17 +177,22 @@ function paintLive() {
     lc.globalAlpha = 1; liveNeed = laser.some(l => l.end);
   }
 }
+// A painting that fails must not stop the ones after it: the caches are emptied and it is tried again a little later.
+let failedAt = 0;
+function draw() {
+  try { if (need) { need = false; paint(); } if (liveNeed) { liveNeed = false; paintLive(); } }
+  catch (e) { bc.reset?.(); lc.reset?.(); bc.fillStyle = desk; bc.fillRect(0, 0, base.width, base.height); for (const [k, b] of bmp) drop(k, b); freeImages(); if (Date.now() - failedAt > 5000) console.warn('paint', e); failedAt = Date.now(); setTimeout(redraw, 300); }
+}
 function loop() {
+  requestAnimationFrame(loop);
   if (app.view === 'editor' && W) {
     if (anim?.z && Math.abs(anim.z / V.z - 1) > .002) { // the middle of the screen glides, so that the page does not jump sideways while its size changes
       const k = .24, a = anim, x = V.x + W / V.z / 2, y = V.y + H / V.z / 2; V.z += (a.z - V.z) * k; V.x = x + (a.x + W / a.z / 2 - x) * k - W / V.z / 2; V.y = y + (a.y + H / a.z / 2 - y) * k - H / V.z / 2; moved();
     } else if (anim) { const k = .24, dx = anim.x - V.x, dy = anim.y == null ? 0 : anim.y - V.y; if (Math.hypot(dx, dy) * V.z < 1) land(); else { V.x += dx * k; V.y += dy * k; moved(); } }
     if (vel) { pan(vel.x, vel.y); vel.x *= .94; vel.y *= .94; if (Math.hypot(vel.x, vel.y) < .4) vel = null; }
     edge(); if (crop && !S.pages.get(crop.pid)?.items.includes(crop.it)) endCrop(); // undone or changed meanwhile
-    if (need) { need = false; paint(); }
-    if (liveNeed) { liveNeed = false; paintLive(); }
+    draw();
   }
-  requestAnimationFrame(loop);
 }
 
 // ---------- selection ----------

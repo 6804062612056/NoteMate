@@ -1,4 +1,5 @@
 // Screens: library, editor chrome, wiring.
+import * as Lang from './lang.js';
 import { S, app, on, emit, put, boot, flush, saving, canUndo, canRedo, saveSettings, localBooks, moveLocal, resend, hasAsset, getAsset } from './store.js';
 import * as E from './editor.js';
 import * as K from './ink.js';
@@ -24,6 +25,7 @@ import * as Shop from './shop.js';
 import * as Summary from './summary.js';
 import { papers } from './paperpick.js';
 import { NEWS } from './news.js';
+import * as Rows from './rows.js';
 import { $, h, icon, btn, toast, menu, popover, popKey, closePop, dialog, sheet, pick, line, group } from './ui.js';
 
 const { radios, bookDialog, syncText } = Home;
@@ -46,7 +48,7 @@ function driveForm() {
 }
 async function fromDrive() {
   toast('กำลังดูใน Drive…'); let l; try { l = await Drive.copies(); } catch (e) { console.warn(e); return toast('เปิด Drive ไม่ได้ ลองอีกครั้ง'); } if (!l.length) return toast('ยังไม่มีไฟล์สมุดใน Drive');
-  const f = h('div', { class: 'lines' }, l.map((x, i) => h('label', { class: 'line' }, h('span', { class: 'what' }, x.name, h('small', null, `${new Date(x.at).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })} · ${(x.size / 1e6).toFixed(1)} MB`)), h('input', { type: 'checkbox', class: 'switch', role: 'switch', value: String(i) }))));
+  const f = h('div', { class: 'lines' }, l.map((x, i) => h('label', { class: 'line' }, h('span', { class: 'what' }, x.name, h('small', null, `${new Date(x.at).toLocaleString(Lang.locale(), { dateStyle: 'medium', timeStyle: 'short' })} · ${(x.size / 1e6).toFixed(1)} MB`)), h('input', { type: 'checkbox', class: 'switch', role: 'switch', value: String(i) }))));
   if (!await dialog('นำสมุดกลับจาก Drive', f, [['ยกเลิก', null], ['นำกลับ', true]])) return; const pickd = [...f.querySelectorAll(':checked')].map(i => l[i.value]); let n = 0;
   for (const x of pickd) try { toast(`กำลังนำกลับ ${x.name}`); n += await F.restore(await Drive.fetchCopy(x.id)); } catch (e) { console.error(e); toast(`นำ ${x.name} กลับไม่สำเร็จ`); return; } if (n) toast(`นำกลับแล้ว ${n} เล่ม`);
 }
@@ -79,6 +81,12 @@ const shade = () => S.settings.theme === 'auto' ? matchMedia('(prefers-color-sch
 let tab = 'write', slid = null; // slid: how far the row of themes was moved
 // The row of themes stays where it was when the page is drawn again, but the one in use is always in sight.
 function rowOfThemes(pane) { const r = pane.querySelector('.themes.row1'), on = r?.querySelector(':checked')?.parentNode; if (!r) return; r.scrollLeft = slid ?? 0; const a = on?.getBoundingClientRect(), b = r.getBoundingClientRect(); if (a && (a.left < b.left || a.right > b.right)) r.scrollLeft += a.left - b.left - (b.width - a.width) / 2; r.onscroll = () => { slid = r.scrollLeft; }; }
+// The versions of the app: the newest open on a card of its own, the older ones folded under it.
+function news() {
+  const card = (x, i) => { const y = Lang.now === 'en' && x.en || x, day = new Date(x.d + 'T12:00').toLocaleDateString(Lang.locale(), { day: 'numeric', month: 'short', year: 'numeric' });
+    return h('details', { class: 'news', open: !i }, h('summary', null, h('b', null, 'เวอร์ชัน ' + x.v), !i && h('span', { class: 'tag' }, 'ใช้อยู่ตอนนี้'), h('small', null, x.with ? `รวม ${x.with} · ` : '', day)), h('div', { class: 'whats' }, [['add', 'ใหม่', 'star'], ['fix', 'แก้บั๊ก', 'done']].map(([k, t, ic]) => y[k] && h('section', { class: k }, h('h4', null, icon(ic, 18), t), h('ul', null, y[k].map(s => { const [a, b] = s.split('|'); return h('li', null, h('b', null, a), b && h('span', null, b)); }))))));
+  }; return [card(NEWS[0], 0), h('h3', null, 'เวอร์ชันก่อนหน้า'), ...NEWS.slice(1).map((x, i) => card(x, i + 1))];
+}
 function prefs(first) {
   slid = null;
   const seg = (v, t) => h('i', { class: 'tx' }, t), pickOne = (name, list, val = S.settings[name], draw = seg) => radios(name, list, val, draw), wide = (name, hint, c) => h('div', { class: 'line tall' }, h('span', { class: 'what' }, name, hint && h('small', null, hint)), c), one = (name, hint, c) => h('div', { class: 'line' }, h('span', { class: 'what' }, name, hint && h('small', null, hint)), c);
@@ -89,18 +97,18 @@ function prefs(first) {
     write: ['ball', 'การเขียน', () => [group('นิ้วและปากกา', one('นิ้วบนหน้ากระดาษ', 'อัตโนมัติ คือเขียนได้จนกว่าจะใช้ Apple Pencil', pickOne('finger', [['auto', 'อัตโนมัติ'], ['draw', 'เขียน'], ['scroll', 'เลื่อนหน้า']]))),
       group('หน้า', wide('แถบเครื่องมือ', null, pickOne('bar', [['top', 'บน'], ['left', 'ซ้าย'], ['right', 'ขวา']], undefined, scene(v => Shot.barShot(v, shade())))), wide('เลื่อนหน้า', null, pickOne('scroll', [['vertical', 'ขึ้นลง'], ['horizontal', 'ซ้ายขวา']], undefined, scene(v => Shot.flowShot(v, shade(), S.settings.bar)))))]],
     data: ['down', 'ข้อมูล', () => [group(null, one('ที่เก็บสมุด', saving.where || 'หน้านี้เท่านั้น'), one('สำรองทุกเล่ม', 'ได้ไฟล์เดียวที่นำกลับเข้ามาได้', h('button', { type: 'button', class: 'sec', onclick: () => go('export', { format: 'backup', all: true }) }, 'บันทึกไฟล์')), one('เวอร์ชันของแอป', VERSION, versionRow()))]],
-    news: ['star', 'มีอะไรใหม่', () => NEWS.map((x, i) => h('details', { class: 'news', open: !i }, h('summary', null, h('b', null, 'เวอร์ชัน ' + x.v), h('small', null, x.with ? `รวม ${x.with} · ` : '', new Date(x.d + 'T12:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }))), [['add', 'ใหม่'], ['fix', 'แก้บั๊ก']].map(([k, t]) => x[k] && [h('h4', { class: k }, t), h('ul', null, x[k].map(s => h('li', null, s)))])))],
+    news: ['star', 'มีอะไรใหม่', news],
   };
   if (typeof first === 'string') tab = first; if (!parts[tab]) tab = 'write'; const pane = h('div', { class: 'pane' }), nav = h('nav', { 'aria-label': 'หมวดการตั้งค่า' }), live = h('div', { class: 'livehome', inert: true, 'aria-hidden': 'true' }), room = h('main', null, live, pane);
   const show = () => { live.hidden = tab !== 'look'; live.hidden ? live.replaceChildren() : Home.sample(live); }; // the library in small stays in sight while its look is changed
-  const draw = () => { nav.replaceChildren(...Object.entries(parts).map(([k, [ic, t]]) => h('button', { type: 'button', class: 'nav', 'data-k': k, 'aria-current': k === tab ? 'true' : null, onclick: () => { tab = k; draw(); show(); room.scrollTop = 0; play(pane, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], 200); } }, icon(ic, 22), h('span', null, t)))); pane.replaceChildren(h('h3', { class: 'top' }, parts[tab][1]), ...parts[tab][2]()); nav.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); rowOfThemes(pane); };
+  const draw = () => { nav.replaceChildren(...Object.entries(parts).map(([k, [ic, t]]) => h('button', { type: 'button', class: 'nav', 'data-k': k, 'aria-current': k === tab ? 'true' : null, onclick: () => { tab = k; draw(); show(); room.scrollTop = 0; play(pane, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], 200); } }, icon(ic, 22), h('span', null, t)))); pane.dataset.tab = tab; pane.replaceChildren(h('h3', { class: 'top' }, parts[tab][1]), ...parts[tab][2]()); nav.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); rowOfThemes(pane); };
   return sheet('prefs', 'ตั้งค่า', (d, close) => {
     Looks.dress(d); draw(); requestAnimationFrame(() => { show(); rowOfThemes(pane); }); d.redraw = () => { const y = room.scrollTop, at = document.activeElement, id = at?.name && `[name="${at.name}"]:checked`; draw(); show(); room.scrollTop = y; if (id && d.contains(document.activeElement) === false || id) pane.querySelector(id)?.focus({ preventScroll: true }); };
     d.addEventListener('change', e => { const { name, value, type, checked } = e.target; if (name === 'ai_ask') { saveSettings({ ai_ask: value }); return d.redraw(); } /* only the person sets that; no command does */ if (!name || !(name in SET)) return; const v = type === 'checkbox' ? checked ? 'on' : 'off' : value; go('update_settings', { [SET[name]]: v }).then(() => { if ((tab === 'look' || name === 'bar') && d.isConnected && type !== 'color') d.redraw(); }); });
     return [h('aside', null, h('header', null, btn('back', 'กลับ', close), h('h2', null, 'ตั้งค่า')), nav), room];
   });
 }
-const SET = Object.fromEntries(['finger', 'motion', 'scroll', 'bar', 'theme', 'covers', 'ai_side', 'style', 'background', 'corners', 'card_size', 'library_view', 'summary_look', 'summary_length', 'summary_stickers', 'summary_web'].map(k => [k, k])); // the controls that are settings, by the name of the command's field
+const SET = Object.fromEntries(['language', 'finger', 'motion', 'scroll', 'bar', 'theme', 'covers', 'ai_side', 'style', 'background', 'corners', 'card_size', 'library_view', 'summary_look', 'summary_length', 'summary_stickers', 'summary_web'].map(k => [k, k])); // the controls that are settings, by the name of the command's field
 // The look of the library and of this page: a style, and everything in it that can be changed.
 const SWATCH = ['#2447f9', '#0f766e', '#2f7d32', '#c93a27', '#d9730d', '#c2185b', '#7b3fe4', '#33383f'];
 function lookForm(one, wide, pickOne) {
@@ -110,7 +118,7 @@ function lookForm(one, wide, pickOne) {
   const back = h('button', { type: 'button', class: 'sec', disabled: !now.changed, onclick: () => apply({ style: now.style }) }, 'คืนค่าธีม');
   const mine = Shop.myThemes(), many = mine.length > 4;
   return [group('ธีม', h('div', { class: 'line tall' }, h('small', null, 'ใช้กับหน้าแรก หน้าตั้งค่า และหน้าโทเคน หน้ากระดาษที่เขียนไม่เปลี่ยน'), h('div', { class: many ? 'themes row1' : 'themes' }, radios('style', mine.map(t => [t.id, t.name]), now.style, id => Shop.styleTile(Looks.THEMES.find(t => t.id === id)))), h('div', { class: 'duo' }, many ? h('button', { type: 'button', class: 'sec', 'aria-haspopup': 'dialog', onclick: () => Shop.themes(Home.sample, shade(), () => { slid = null; $('.sheet.prefs[open]')?.redraw(); }) }, `ดูทั้งหมด (${mine.length})`) : '', toShop('themes', 'ธีมอื่นในร้านค้า')))),
-    group(null, one('ความสว่าง', 'ทุกธีมมีทั้งแบบสว่างและมืด', pickOne('theme', [['auto', 'ตามเครื่อง'], ['light', 'สว่าง'], ['dark', 'มืด']]))),
+    group(null, one('ภาษา', 'ภาษาของเมนูและปุ่ม สมุดของคุณไม่เปลี่ยน', pickOne('language', [['th', 'ไทย'], ['en', 'English']], Lang.chosen())), one('ความสว่าง', 'ทุกธีมมีทั้งแบบสว่างและมืด', pickOne('theme', [['auto', 'ตามเครื่อง'], ['light', 'สว่าง'], ['dark', 'มืด']]))),
     group('ปรับธีมนี้เอง', colour('สีหลัก', 'ปุ่มและสิ่งที่เลือกอยู่', 'accent', '--fill', now.accent), colour('สีแถบข้าง', 'แตะช่องสีเพื่อเลือก', 'side_color', '--shelf', now.side), colour('สีพื้นหลัง', 'แบบสว่างใช้สีที่อ่อนลง แบบมืดใช้สีที่เข้มลง', 'page_color', '--bg', now.page),
       wide('ลายพื้นหลัง', null, radios('background', Object.entries(Looks.PATTERNS), now.bg, (k, t) => h('span', { class: 'swatch' }, h('i', { 'data-bg': k }), t))),
       h('div', { class: 'line' }, h('span', { class: 'what' }, 'ฟอนต์'), h('button', { type: 'button', class: 'pickfont', id: 'ui-font', 'aria-haspopup': 'listbox', onclick: e => fontPicker(e.currentTarget, Fonts.keyOf(now.font), Fonts.GROUPS.slice(0, 3), k => apply({ ui_font: Fonts.label(k) })) }, h('span', null, now.font), icon('chev', 20))),
@@ -214,7 +222,7 @@ async function start() {
   try { const was = localStorage.cn_seen; localStorage.cn_seen = VERSION; if (was !== VERSION && (was || localStorage.cn_tools)) setTimeout(() => toast(`อัปเดตเป็นเวอร์ชัน ${VERSION} แล้ว ดู "มีอะไรใหม่" ได้ในตั้งค่า`), 1500); } catch { }
   ext.version = VERSION; ext.update = async () => { if (swap) return true; if (!seek) throw new Error('Updates cannot be checked here'); return !!await seek(); };
   ext.panel = (panel, t, open) => { if (panel === 'pages') Pages.toggle(open); else if (panel === 'chat') { if (app.view !== 'editor') throw new Error('The chat panel is only beside an open notebook'); AI.toggle(open); } else if (document.querySelector('dialog[open]')) return; else if (panel === 'store') Shop.open(t); else if (panel === 'usage' && !AI.hosted) usage(); else prefs({ account: 'me', ai: 'ai', writing: 'write', look: 'look', data: 'data', news: 'news' }[t] || 'write'); };
-  E.mount($('#desk')); AI.mount($('#claude')); look();
+  Rows.start(); await Lang.start(); E.mount($('#desk')); AI.mount($('#claude')); look();
   let came = null; try { came = await boot(); } catch (e) { console.error(e); $('#loading').replaceChildren(h('p', null, 'เปิดข้อมูลสมุดไม่ได้ ตรวจอินเทอร์เน็ตแล้วโหลดหน้าใหม่'), h('button', { type: 'button', class: 'pri', onclick: () => location.reload() }, 'โหลดใหม่')); return; }
   $('#loading').remove(); loadTabs(); look(); drawAll(); AI.adopt(); startDrive(); AI.restore(); Covers.start(Sync.account()?.id).catch(e => console.warn('covers', e)).then(() => app.view === 'library' && Home.draw());
   on('change', ({ kind, id }) => { if (kind === 'notebooks' && !S.notebooks.has(id)) Covers.drop(id); else if (kind === 'pages') { const nb = S.pages.get(id)?.nb; if (nb && S.notebooks.get(nb)?.pages[0] === id) Covers.stale(nb); } });
@@ -225,7 +233,8 @@ async function start() {
   let pg = -1; on('view', () => { drawTop(); if (pg !== app.page) { pg = app.page; Pages.current(); } });
   on('pen', () => S.settings.finger === 'auto' && toast('พบ Apple Pencil แล้ว จากนี้นิ้วใช้เลื่อนหน้า'));
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', look); document.fonts?.addEventListener?.('loadingdone', Pages.fontsChanged);
-  Promise.all(['26px Anuphan', '700 26px Anuphan', '24px Mali', '700 24px Mali', '24px "Noto Serif Thai"'].map(f => document.fonts.load(f, 'กa').catch(() => 0)));
+  const l = $('#webfonts'), here = !l || l.media !== 'print' ? Promise.resolve() : new Promise(ok => l.addEventListener('load', () => setTimeout(ok, 50), { once: true }));
+  here.then(() => ['26px Anuphan', '700 26px Anuphan', '24px Mali', '700 24px Mali', '24px "Noto Serif Thai"'].forEach(f => document.fonts.load(f, 'กa').catch(() => 0)));
 }
 addEventListener('keydown', e => {
   if (app.view !== 'editor' || e.target.matches('input,textarea,select') || document.querySelector('dialog[open]')) return; const m = e.metaKey || e.ctrlKey, typed = e.key.toLowerCase(), k = !/^[a-z]$/.test(typed) && /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : typed; // by its place when the keyboard is set to Thai

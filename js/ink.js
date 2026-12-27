@@ -1,4 +1,5 @@
 // Geometry, drawing and hit testing for page items. Page units: A4 portrait is 1000 x 1414.
+import * as Lang from './lang.js';
 import { getStrokeOutlinePoints } from '../vendor/freehand.js';
 import { image, failed } from './store.js';
 import * as Fonts from './fonts.js';
@@ -261,7 +262,7 @@ export function drawPaper(c, p) {
   c.fillStyle = PAPER_COLORS[p.paper.color] || '#fff'; c.fillRect(0, 0, w, h);
   if (p.bg) {
     const px = Math.abs(c.getTransform().a) * w, im = image(p.bg, px); if (im) return c.drawImage(im, 0, 0, w, h); if (px < 400) return;
-    c.fillStyle = '#7a7f8c'; c.font = `400 26px ${Fonts.css('sans')}`; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillText(failed(p.bg) ? 'ยังเปิดหน้านี้ไม่ได้ ไฟล์อยู่ใน Google Drive' : 'กำลังเปิดหน้านี้…', w / 2, Math.min(h / 2, 300)); return;
+    c.fillStyle = '#7a7f8c'; c.font = `400 26px ${Fonts.css('sans')}`; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillText(Lang.t(failed(p.bg) ? 'ยังเปิดหน้านี้ไม่ได้ ไฟล์อยู่ใน Google Drive' : 'กำลังเปิดหน้านี้…'), w / 2, Math.min(h / 2, 300)); return;
   }
   Papers.draw(c, p, k, { dark, font: Fonts.css('sans'), pic: p.pic, sheet: PAPER_COLORS[p.paper.color] || '#fff' });
 }
@@ -275,7 +276,7 @@ export function drawPage(c, p, skip, clip) {
 }
 export function pageCanvas(p, scale, only) {
   const cv = document.createElement('canvas'); cv.width = Math.round(p.w * scale); cv.height = Math.round(p.h * scale);
-  const c = cv.getContext('2d'); c.scale(scale, scale);
+  const c = cv.getContext('2d'); if (!c) { cv.width = 0; throw new Error('no memory for a page picture'); } c.scale(scale, scale);
   drawPage(c, only ? { ...p, items: p.items.filter(i => only.has(i.id)) } : p); return cv;
 }
 

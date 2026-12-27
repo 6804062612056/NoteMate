@@ -1,10 +1,11 @@
 // The page of chats in the library: every chat with the AI, by notebook, the latest first. The chat itself is the AI panel (claude.js), which stands beside this list.
+import * as Lang from './lang.js';
 import { S, on } from './store.js';
 import * as Talks from './talks.js';
 import { h, btn, icon, menu, popover, closePop, askText } from './ui.js';
 
 const FEW = 3; // chats of one notebook that are shown before "ดูอีก"
-const when = t => { const d = new Date(t), now = new Date(); return d.toDateString() === now.toDateString() ? d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.' : d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() && { year: '2-digit' }) }); };
+const when = t => { const d = new Date(t), now = new Date(); return d.toDateString() === now.toDateString() ? d.toLocaleTimeString(Lang.locale(), { hour: '2-digit', minute: '2-digit' }) + ' น.' : d.toLocaleDateString(Lang.locale(), { day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() && { year: '2-digit' }) }); };
 
 // api: now() { id, busy } the chat on screen and the one being answered; open(id); start(nb) a new chat, '' for a general one; rename(id, title); remove(chat); trouble() a line about Drive, or null.
 export function page(api) {

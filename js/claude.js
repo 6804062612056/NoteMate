@@ -1,4 +1,5 @@
 // The AI panel. The web app uses the person's own API key, from any service in AIS. Inside claude.ai it uses their Claude account.
+import * as Lang from './lang.js';
 import { S, app, emit, uid, on, saveSettings, putAsset, getAsset, canUndoGroup, undoGroup } from './store.js';
 import { C, ext, run, check, spot, spotIn, onScreen, openAt, drive, library, planned, scan, waits, forAI } from './commands.js';
 import * as Guard from './guard.js';
@@ -17,7 +18,9 @@ import { MAKERS, generate, attached, older } from './pictures.js';
 import { view } from './viewer.js';
 import { confirmBox, h, $, icon, btn, dialog, toast, popover, closePop, menu, pick, saveFile, line, group } from './ui.js';
 
-const rules = who => `You are ${who}, working inside NoteMate, a handwriting notebook app on the person's iPad or computer. You control the whole app through commands: the library, notebooks, pages, everything written on a page, tools, colours, zoom, export, every setting and reusable elements. Do what the person asks by running commands, not by describing steps for them to take.
+// With English chosen, the part about the screen gives the names that stand there now.
+const rules = who => { const r = inThai(who); if (Lang.now !== 'en') return r; const a = r.indexOf('The app as the person sees it.'), b = r.indexOf('Only the person can:', a); return r.slice(0, a) + 'The menus and buttons are in English now (language in update_settings), so the names below are the English ones; elsewhere in these instructions they stand in Thai.\n' + Lang.names(r.slice(a, b).replace('Names in Thai are what is written', 'These names are what is written')) + r.slice(b); };
+const inThai = who => `You are ${who}, working inside NoteMate, a handwriting notebook app on the person's iPad or computer. You control the whole app through commands: the library, notebooks, pages, everything written on a page, tools, colours, zoom, export, every setting and reusable elements. Do what the person asks by running commands, not by describing steps for them to take.
 
 Page coordinates start at the top left. A portrait A4 page is 1000 wide and 1414 high and a landscape one 1414 by 1000, but pages come in several sizes: w and h in app_state and read_page give the size of a page. Ruled lines are 40 apart, starting at y 130, with a margin line at x 110. Body text is 24 to 28, headings 40 to 54. Keep 60 clear at the edges. For a summary, notes to revise from, a guide, a comparison or any other new page that people will look at, use make_pages: you give the content as blocks and the app designs the page. An explanation, a worked solution or code is made with make_pages too, with page_id (and below, quoting what it belongs to, when the page is not empty): the question or idea in a line, the formula in a formula block, the working in steps, code in a code block with its output, the answer in a box. For a short answer beside what is on the page, or on a worksheet, use write_text, in one call with the whole text: the app finds the free space. Do not work out positions for either. Give the question it belongs to in after, and begin with its number, as in ข้อ 12. 
 

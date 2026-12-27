@@ -1,6 +1,6 @@
 // State, undo history and storage. Every record is immutable: edits replace the object.
 import * as Sync from './sync.js';
-import { isPdf, drawPdf, dropped } from './pdfs.js';
+import { isPdf, drawPdf, dropped, phone, SIZES } from './pdfs.js';
 import * as Stickers from './stickers.js';
 export const uid = p => p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 export const S = { folders: new Map(), notebooks: new Map(), pages: new Map(), recs: new Map(), decks: new Map(), elems: new Map(), settings: { finger: 'auto', bar: 'top', theme: 'auto', scroll: 'vertical', ai_side: 'right', ai_width: 350, motion: 'on', covers: 'page', sort: 'updated', home: null, summary_look: 'notes', summary_length: 'normal', summary_stickers: 'on', summary_web: 'on', summary_rules: '' } };
@@ -273,31 +273,35 @@ export const getAudio = async id => { const b = await backend.getAsset(id); retu
 const imgs = new Map(), bad = new Map(); // bad: when something could not be opened, so that scrolling does not ask for it again and again
 export function image(id, px = 1e4) { // px: how wide it is about to be drawn
   if (Stickers.isSticker(id)) return Stickers.canvas(id);
-  if (isPdf(id)) return pdfPage(id, px <= 400);
+  if (isPdf(id)) return pdfPage(id, px);
   const e = imgs.get(id); if (e) return e.ok ? e.img : null; if (Date.now() - bad.get(id) < 15000) return null;
   loadImage(id).then(() => emit('image', id), err => { bad.set(id, Date.now()); console.error('image', id, err); }); return null;
 }
-// Drawn PDF pages take 16 MB each, so only the ones used last are kept. Small ones are for the page list and for a view from far away.
-const shown = new Map(), MANY = { false: 8, true: 60 };
-function pdfPage(id, small) {
-  const e = shown.get(id) || (small && shown.get(id + '~')); if (e?.cv) { e.used = performance.now(); return e.cv; } if (e || Date.now() - bad.get(id) < 15000) return null;
-  loadPdf(id, small).then(() => emit('image', id), err => { if (err === dropped) return; bad.set(id, Date.now()); console.error('pdf', id, err); emit('image', id); setTimeout(() => emit('image', id), 16000); }); return null;
+// Drawn PDF pages take up to 16 MB each, so only the ones used last are kept. Each is drawn as wide as it is needed: s, m or l (pdfs.js).
+const shown = new Map(), MANY = phone ? { s: 24, m: 4, l: 2 } : { s: 60, m: 12, l: 8 }, ORDER = ['s', 'm', 'l'], key = (id, z) => z + id;
+const lost = e => !!e.cv?.getContext('2d')?.isContextLost?.(); // the browser took its memory back
+function pdfPage(id, px) {
+  const z = ORDER.find(z => px <= SIZES[z]) || 'l', at = ORDER.indexOf(z);
+  for (const k of ORDER.slice(at)) { const e = shown.get(key(id, k)); if (!e?.cv) continue; if (lost(e)) { shown.delete(key(id, k)); continue; } e.used = performance.now(); return e.cv; }
+  if (!shown.get(key(id, z)) && !(Date.now() - bad.get(id) < 15000)) loadPdf(id, z).then(() => emit('image', id), err => { if (err === dropped) return; bad.set(id, Date.now()); console.error('pdf', id, err); emit('image', id); setTimeout(() => emit('image', id), 16000); });
+  for (const k of ORDER.slice(0, at).reverse()) { const e = shown.get(key(id, k)); if (e?.cv && !lost(e)) { e.used = performance.now(); return e.cv; } } return null; // a softer one until the sharp one is ready
 }
-function loadPdf(id, small, must) {
-  const k = small ? id + '~' : id, was = shown.get(k); if (was && (was.cv || was.must || !must)) { was.used = performance.now(); return was.p; }
-  const e = { small, must, used: performance.now(), cv: null }; shown.set(k, e);
-  e.p = drawPdf(id, small, getAsset, must).then(cv => { e.cv = cv; e.used = performance.now(); bad.delete(id); trim(small, MANY[small] * 2); setTimeout(trim, 2000, small, MANY[small], 1500); return cv; });
+function loadPdf(id, size, must) {
+  const k = key(id, size), was = shown.get(k); if (was && (was.cv || was.must || !must)) { was.used = performance.now(); return was.p; }
+  const e = { size, must, used: performance.now(), cv: null }; shown.set(k, e);
+  e.p = drawPdf(id, size, getAsset, must).catch(err => { if (!err?.memory) throw err; freeImages(); emit('memory'); return drawPdf(id, size, getAsset, must); }).then(cv => { e.cv = cv; e.used = performance.now(); bad.delete(id); trim(size, MANY[size] * 2); setTimeout(trim, phone ? 600 : 2000, size, MANY[size], 400); return cv; });
   e.p.catch(() => { if (shown.get(k) === e) shown.delete(k); }); return e.p;
 }
-function trim(small, most, idle = 0) { // what the last painting used stays, even when that is many pages
-  const l = [...shown].filter(([, e]) => e.cv && e.small === small).sort((a, b) => a[1].used - b[1].used), newest = l.at(-1)?.[1].used;
+function trim(size, most, idle = 0) { // what the last painting used stays, even when that is many pages
+  const l = [...shown].filter(([, e]) => e.cv && e.size === size).sort((a, b) => a[1].used - b[1].used), newest = l.at(-1)?.[1].used;
   for (const [k, e] of l.slice(0, Math.max(0, l.length - most))) if (newest - e.used > idle) { shown.delete(k); e.cv.width = 0; }
 }
+export function freeImages() { trim('l', 1); trim('m', 2); trim('s', 8); } // when memory is short
 export const failed = id => Date.now() - bad.get(id) < 15000;
-export const loadSmall = id => loadPdf(id, true, true); // a PDF page, 400 pixels wide
+export const loadSmall = id => loadPdf(id, 's', true); // a PDF page, 400 pixels wide
 export function loadImage(id) {
   if (Stickers.isSticker(id)) return document.fonts.load(`700 24px ${Stickers.FONT}`, 'กa').then(() => Stickers.canvas(id), () => Stickers.canvas(id));
-  if (isPdf(id)) return loadPdf(id, false, true);
+  if (isPdf(id)) return loadPdf(id, 'l', true);
   let e = imgs.get(id); if (e) return e.p;
   e = { ok: false, img: new Image() }; imgs.set(id, e);
   const show = src => new Promise((ok, no) => { e.img.onload = ok; e.img.onerror = () => no(new Error('โหลดรูปไม่ได้')); e.img.src = src; });

@@ -1,4 +1,5 @@
 // The library: notebooks and folders, in the person's own look and order.
+import * as Lang from './lang.js';
 import { S, app, emit, on, saving, saveSettings } from './store.js';
 import { run, library, importFiles, inOrder, parentOf, COVER_COLORS } from './commands.js';
 import * as AI from './claude.js';
@@ -23,10 +24,10 @@ export const savedText = () => saving.temp ? 'บันทึกบนเคร�
 // ---------- the side ----------
 function drawSide() {
   const f = app.filter, all = [...S.notebooks.values()], live = all.filter(n => !n.trashed), leave = () => { query = ''; hits = null; $('#find').value = ''; };
-  const to = (ic, t, kind, n) => h('button', { type: 'button', class: 'nav', 'aria-current': !query && (f.kind === kind || kind === 'all' && f.kind === 'folder') ? 'page' : null, onclick: () => { leave(); library({ kind }); } }, icon(ic, 22), h('span', null, t), n ? h('small', null, n) : null);
-  const open = (ic, t, f, p) => h('button', { type: 'button', class: 'nav', onclick: f, ...p }, icon(ic, 22), h('span', null, t));
+  const to = (ic, t, kind, n) => h('button', { type: 'button', class: 'nav', 'data-less': ic, 'aria-current': !query && (f.kind === kind || kind === 'all' && f.kind === 'folder') ? 'page' : null, onclick: () => { leave(); library({ kind }); } }, icon(ic, 22), h('span', null, t), n ? h('small', null, n) : null);
+  const open = (ic, t, f, p) => h('button', { type: 'button', class: 'nav', 'data-less': ic, onclick: f, ...p }, icon(ic, 22), h('span', null, t));
   $('#side').replaceChildren(h('h1', null, 'NoteMate'), h('nav', { 'aria-label': 'คลังสมุด' }, to('all', ROOT, 'all', live.length), to('clock', TITLES.recent, 'recent'), to('star', TITLES.fav, 'fav', live.filter(n => n.fav).length), AI.hosted ? null : to('claude', 'แชตกับ AI', 'chats'), to('trash', TITLES.trash, 'trash', all.length - live.length)),
-    h('div', { class: 'foot' }, open('shop', 'ร้านค้า', () => emit('shop')), open('cloud', 'เชื่อม Drive ใหม่', () => emit('linkdrive'), { id: 'redrive', hidden: Drive.status.state !== 'expired' }), AI.hosted ? null : open('chart', 'โทเคนที่ใช้ไป', () => emit('usagepage')), open('gear', 'ตั้งค่า', () => emit('prefs', Sync.enabled ? 'me' : 'ai')), h('p', { id: 'saved' }, savedText())));
+    h('div', { class: 'foot' }, open('shop', 'ร้านค้า', () => emit('shop')), open('cloud', 'เชื่อม Drive ใหม่', () => emit('linkdrive'), { id: 'redrive', hidden: Drive.status.state !== 'expired' }), AI.hosted ? null : open('chart', 'โทเคนที่ใช้ไป', () => emit('usagepage')), open('gear', 'ตั้งค่า', () => emit('prefs', Sync.enabled ? 'me' : 'ai')), h('button', { type: 'button', class: 'nav onphone', 'aria-haspopup': 'true', 'aria-current': ['fav', 'trash'].includes(f.kind) ? 'page' : null, onclick: e => menu(e.currentTarget, [['star', 'รายการโปรด', () => $('#side [data-less=star]').click()], ['trash', 'ถังขยะ', () => $('#side [data-less=trash]').click()], !AI.hosted && ['chart', 'โทเคนที่ใช้ไป', () => emit('usagepage')]]) }, icon('more', 22), h('span', null, 'เพิ่มเติม')), h('p', { id: 'saved' }, savedText())));
 }
 
 // ---------- covers ----------
@@ -36,7 +37,7 @@ const own = n => `--c:${n.cover.c};--t:${lum(n.cover.c) > .55 ? '#16181f' : '#ff
 const flat = n => { const r = Covers.get(n.id)?.r; return r > .95 ? [' land', `;--r:${Math.min(2, r).toFixed(3)}`] : ['', '']; };
 const plainCover = n => { const [c, s] = flat(n); return h('div', { class: 'cover k-' + n.cover.k + c, 'data-nb': n.id, style: own(n) + s }, h('b', null, n.name)); };
 const cover = n => { const c = S.settings.covers !== 'cover' && Covers.get(n.id); if (!c?.url) return plainCover(n); const [l, s] = flat(n); return h('div', { class: 'cover page' + l, 'data-nb': n.id, style: own(n) + s }, h('img', { src: c.url, alt: '', draggable: false })); }; // the first page of the file; a coloured cover when that page is empty or not here yet
-const ago = t => { const d = (Date.now() - t) / 6e4; return d < 1 ? 'เมื่อสักครู่' : d < 60 ? `${d | 0} นาทีก่อน` : d < 1440 ? `${d / 60 | 0} ชม.ก่อน` : new Date(t).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }); };
+const ago = t => { const d = (Date.now() - t) / 6e4; return d < 1 ? 'เมื่อสักครู่' : d < 60 ? `${d | 0} นาทีก่อน` : d < 1440 ? `${d / 60 | 0} ชม.ก่อน` : new Date(t).toLocaleDateString(Lang.locale(), { day: 'numeric', month: 'short', year: '2-digit' }); };
 // The line under a name. In a narrow place it breaks between its parts, never inside one.
 const about = (n, where) => h('small', null, [`${n.pages.length} หน้า`, ago(n.updated), where].filter(Boolean).map((t, i, l) => [h('span', null, t + (i < l.length - 1 ? ' ·' : '')), ' ']));
 
@@ -113,7 +114,7 @@ export async function bookDialog(n) {
   return n ? go('update_notebook', { notebook_id: n.id, ...a }) : go('create_notebook', { ...a, folder_id: filterOf(), ...paper.answer() });
 }
 const newBook = () => bookDialog();
-const quick = () => go('create_notebook', { name: 'โน้ตด่วน ' + new Date().toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), folder_id: filterOf(), paper: 'dots' });
+const quick = () => go('create_notebook', { name: Lang.t('โน้ตด่วน ') + new Date().toLocaleString(Lang.locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), folder_id: filterOf(), paper: 'dots' });
 const newFolder = async () => { const n = await askText('โฟลเดอร์ใหม่'); if (n) { if (!canSort()) library({ kind: 'all' }); go('create_folder', { name: n, parent: filterOf() }); } };
 const newMenu = at => menu(at, [['all', 'สมุด', newBook], ['ball', 'โน้ตด่วน', quick], ['addfold', 'โฟลเดอร์', newFolder], ['down', 'นำเข้า PDF รูป หรือไฟล์สำรอง', () => imp(filterOf())]]);
 

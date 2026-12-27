@@ -40,9 +40,10 @@ export const popKey = () => pop?.key; // which button of the bar the open panel 
 export function popover(at, ...kids) {
   const again = pop?.at === at; closePop(); if (again) return;
   pop = h('div', { class: 'pop', role: 'dialog' }, kids); pop.at = at; pop.key = at.dataset?.p; (at.closest?.('dialog') || document.body).append(pop);
-  const p = pop, r = at.getBoundingClientRect(), rail = at.closest('#rail'), side = document.documentElement.dataset.bar !== 'top' && rail, y = side ? r.top - 10 : r.bottom + 8;
+  const p = pop, r = at.getBoundingClientRect(), rail = at.closest('#rail'), side = document.documentElement.dataset.bar !== 'top' && rail, below = side ? r.top - 10 : r.bottom + 8;
   // Placed again whenever its size changes, as the colour panel does between its tabs, so that it never runs off the screen. The button may be gone by then: r is where it was.
-  p.place = () => { const w = p.offsetWidth, x = side ? (S_right() ? r.left - w - 10 : r.right + 10) : rail ? r.left + r.width / 2 - w / 2 : r.right - w; p.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + 'px'; p.style.top = Math.max(8, Math.min(innerHeight - p.offsetHeight - 8, y)) + 'px'; };
+  p.place = () => { const w = p.offsetWidth, y = !side && r.top > innerHeight * .75 ? r.top - 8 - p.offsetHeight : below, // from the bar at the bottom it opens upwards
+     x = side ? (S_right() ? r.left - w - 10 : r.right + 10) : rail ? r.left + r.width / 2 - w / 2 : r.right - w; p.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + 'px'; p.style.top = Math.max(8, Math.min(innerHeight - p.offsetHeight - 8, y)) + 'px'; };
   p.place(); new ResizeObserver(p.place).observe(p); pop.style.transformOrigin = `${r.left + r.width / 2 - parseFloat(pop.style.left)}px ${side ? '20px' : parseFloat(pop.style.top) < r.top ? '100%' : '0px'}`; return pop;
 }
 const S_right = () => document.documentElement.dataset.bar === 'right';

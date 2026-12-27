@@ -252,7 +252,7 @@ function seek(s, l) {
 export const names = () => PACKS.map(p => { const l = p.items.map(s => s.id.split('/')[1]), a = l[0].split('-')[0] + '-'; return l.every(n => n.startsWith(a)) ? `${a}(${l.map(n => n.slice(a.length)).join(' ')})` : l.join(' '); }).join(', ');
 export const FONT = 'Mali, "Noto Sans Thai", cursive';
 // These reach the side of their box with their white rim, so they are drawn a little smaller: a page and a picture cut off what is outside the box.
-const SNUG = { 'stk:deco/rainbow': .95, 'stk:bio/virus': .95, 'stk:bio/microscope': .95, 'stk:bio/dna': .96, 'stk:math/compass': .96, 'stk:world/crown': .96, 'stk:science/planet': .98, 'stk:deco/cloud': .98, 'stk:math/bars': .98, 'stk:tape/tape-grid': .98 };
+const SNUG = { 'stk:deco/rainbow': .95, 'stk:bio/virus': .95, 'stk:bio/microscope': .95, 'stk:bio/dna': .96, 'stk:math/compass': .96, 'stk:world/crown': .96, 'stk:science/planet': .98, 'stk:deco/cloud': .98, 'stk:math/bars': .98, 'stk:tape/tape-grid': .98, 'stk:physics/circuit': .96, 'stk:physics/prism': .94, 'stk:helper/bot': .97, 'stk:helper/bot-read': .97, 'stk:helper/bot-ok': .95, 'stk:helper/bot-cheer': .89, 'stk:thaifood/som-tam': .97, 'stk:wild/koala': .96, 'stk:weather/rainy': .94, 'stk:weather/thunder': .94, 'stk:earth/volcano': .92 };
 // Draws a sticker into the box 0 0 w h.
 export function paint(c, id, w, h) {
   const s = ALL.get(id); c.save(); if (!s) { c.fillStyle = 'rgba(128,128,128,.18)'; c.fillRect(0, 0, w, h); return c.restore(); } // from a later version of the app
