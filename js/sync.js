@@ -19,9 +19,11 @@ async function sb() {
 // it answers when that window asks (so the window knows that it can go), and starts again as soon as the sign-in is done, which nm_signed tells.
 // nm_from_app says so as well, for when the app below was started again meanwhile or is asleep: asked for in the app, and come back to a page that is not the app.
 const inApp = () => navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)').matches;
+// On Android both windows count as the app, so there the one on top is known by who opened it (seen in Android 12, Chromium 110).
+const opened = () => { try { return !!window.opener || sessionStorage.nm_popup === '1'; } catch { return false; } };
 let waits = 0; const line = 'BroadcastChannel' in window ? new BroadcastChannel('nm_signin') : null;
 if (line) line.onmessage = e => { if (e.data === 'anyone?' && Date.now() - waits < 1200000) line.postMessage('here'); };
-const below = () => !inApp() && Date.now() - lget('nm_from_app') < 1200000 ? Promise.resolve(true) : !line ? Promise.resolve(false) : new Promise(ok => { const c = new BroadcastChannel('nm_signin'), done = v => { c.close(); ok(v); }; c.onmessage = e => { if (e.data === 'here') done(true); }; c.postMessage('anyone?'); setTimeout(done, 900, false); });
+const below = async () => opened() || !inApp() && Date.now() - lget('nm_from_app') < 1200000 ? Promise.resolve(true) : !line ? Promise.resolve(false) : new Promise(ok => { const c = new BroadcastChannel('nm_signin'), done = v => { c.close(); ok(v); }; c.onmessage = e => { if (e.data === 'here') done(true); }; c.postMessage('anyone?'); setTimeout(done, 900, false); });
 export function onSigned(f) { // f runs when a sign-in was finished in another window. here: it was asked for in this one
   let was = lget('nm_signed'); const look = () => { const v = lget('nm_signed'); if (v === was) return; was = v; f(Date.now() - waits < 1200000); }; setInterval(look, 1500);
   for (const ev of ['storage', 'focus', 'pageshow']) addEventListener(ev, look); document.addEventListener('visibilitychange', look);
@@ -57,7 +59,7 @@ if (enabled) Drive.renewWith(askPass);
 // On Android a page of Google's opens in a Chrome window on top of the app, and only a window that the app opened itself may close itself again.
 const ownWindow = () => { try { return /Android/i.test(navigator.userAgent) && inApp() ? window.open('about:blank', '_blank') : null; } catch { return null; } };
 export async function signIn(drive, saved) { // always asks for the person's Drive too. drive: the same account again, for a new pass. saved: what must be finished before this page may go
-  const me = account(); lset('nm_drive_ask', '1'); waits = Date.now(); lset('nm_from_app', inApp() ? String(waits) : ''); const w = ownWindow(); // before anything that takes time: a window may only open right after a tap
+  const me = account(); lset('nm_drive_ask', '1'); waits = Date.now(); lset('nm_from_app', inApp() ? String(waits) : ''); const w = ownWindow(); try { if (w) w.sessionStorage.nm_popup = '1'; } catch { /* opener tells */ } // before anything that takes time: a window may only open right after a tap
   let r; try { await saved; r = await (await sb()).auth.signInWithOAuth({ provider: 'google', options: { skipBrowserRedirect: !!w, redirectTo: location.origin + location.pathname, scopes: Drive.SCOPE, queryParams: { access_type: 'offline', ...(drive && me ? { prompt: 'consent', login_hint: me.email, include_granted_scopes: 'true' } : { prompt: 'select_account consent' }) } } }); } catch (error) { r = { error }; }
   const { data, error } = r; if (error) w?.close(); else if (w && !w.closed) w.location.replace(data.url); if (error) throw new Error('เปิดหน้าล็อกอินไม่สำเร็จ ลองอีกครั้ง');
 }
