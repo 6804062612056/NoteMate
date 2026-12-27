@@ -2,6 +2,8 @@
 // To keep the list short, a new x.0 takes in the small versions before it: 5.0 lists what 4.1, 4.2 and so on brought, those entries go, and with: '4.1–4.6' says which they were. Leave out what a later one undid. (1, 2 and 3 were called 13, 14 and 15 until 3.6.)
 // Each line: a few words that say what it is, a |, and a short sentence. en holds the same in English.
 export const NEWS = [
+  { v: '4.3', d: '2026-12-27', fix: ['ล็อกอินบน Android|สมุดไม่เปิดค้างในหน้าต่าง Chrome แม้แอปอัปเดตระหว่างล็อกอิน', 'หน้าล็อกอิน|บอกเลขเวอร์ชันด้านล่าง'],
+    en: { fix: ['Signing in on Android|Notebooks no longer open in the Chrome window, even when the app updates meanwhile', 'Sign-in page|Shows the version at the bottom'] } },
   { v: '4.2', d: '2026-12-27', fix: ['ล็อกอินในแอปบน Android|หน้าต่าง Chrome ปิดเองเมื่อล็อกอินเสร็จ แล้วกลับเข้าแอป'],
     en: { fix: ['Signing in from the app on Android|The Chrome window closes by itself and you are back in the app'] } },
   { v: '4.1', d: '2026-12-27', fix: ['ล็อกอินในแอปบนหน้าจอโฮม|ล็อกอินด้วย Google เสร็จแล้วกลับเข้าแอป ไม่ค้างที่หน้าล็อกอิน'],

@@ -6,6 +6,7 @@ import * as Drive from './drive.js';
 import { commitText } from './editor.js';
 import * as Lang from './lang.js';
 import { h } from './ui.js';
+import { NEWS } from './news.js';
 
 const WHY = {
   login: ['ล็อกอินเพื่อเริ่มใช้ NoteMate', 'ลายมือและข้อความเก็บในบัญชีของคุณ ส่วนรูปและ PDF เก็บใน Google Drive ของคุณ แอปเห็นเฉพาะไฟล์ที่แอปสร้าง', 'ล็อกอินด้วย Google'],
@@ -45,7 +46,7 @@ function look() {
   const other = () => Lang.now === 'en' ? 'ไทย' : 'English', lang = h('button', { type: 'button', class: 'other lang', 'data-asis': '', onclick: async () => { await Lang.set(Lang.now === 'en' ? 'th' : 'en'); lang.textContent = other(); } }, other());
   box.replaceChildren(h('div', null, h('h1', null, 'NoteMate'), h('h2', null, title), h('p', null, text), note, go && h('button', { type: 'button', class: 'pri', onclick: press }, go),
     ['login', 'drive'].includes(w) && h('small', null, 'ในหน้าของ Google ให้ติ๊กช่อง Google Drive ด้วย'), w === 'drive' && h('button', { type: 'button', class: 'other', onclick: () => Sync.signIn().catch(x => { note.textContent = x.message; }) }, 'ใช้บัญชีอื่น')));
-  box.firstChild.append(lang);
+  box.firstChild.append(lang, h('small', null, 'เวอร์ชัน ' + NEWS[0].v));
   const n = w === 'login' ? S.notebooks.size : 0; if (n) note.after(h('p', null, `สมุด ${n} เล่มในเครื่องนี้ยังอยู่ครบ ล็อกอินแล้วย้ายเข้าบัญชีได้`));
 }
 // first: runs once, when the person gets in. message: what came of the sign-in they just returned from.
