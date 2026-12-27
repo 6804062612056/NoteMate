@@ -1,36 +1,9 @@
-// Flashcards with spaced review, and the shelf of reusable elements.
-import { S, app, put, emit } from './store.js';
+// The shelf of reusable elements. (Flashcards were taken out in 14.0; decks made before stay in the data, in sync and in backups.)
+import { S } from './store.js';
 import * as K from './ink.js';
 import * as E from './editor.js';
-import { h, btn, icon, dialog, popover, closePop, toast, askText } from './ui.js';
+import { h, btn, popover, closePop, toast, askText } from './ui.js';
 
-const DAY = 864e5, STEPS = [0, 1, 3, 7, 16, 35]; // days until a card returns, by level
-export const due = d => d.cards.filter(c => (c.due || 0) <= Date.now());
-const grade = (id, card, ok) => { const d = S.decks.get(id); if (d) put('decks', id, { ...d, cards: d.cards.map(c => { if (c.id !== card) return c; const n = ok === 0 ? 0 : ok === 1 ? Math.max(1, c.n || 0) : Math.min(5, (c.n || 0) + 1); return { ...c, n, due: Date.now() + STEPS[n] * DAY }; }) }); };
-export function study(id) {
-  const d = S.decks.get(id); if (!d.cards.length) return toast('ชุดนี้ยังไม่มีการ์ด');
-  const list = due(d), q = (list.length ? list : d.cards).map(c => c.id).sort(() => Math.random() - .5), total = q.length; let done = 0;
-  const box = h('dialog', { class: 'study', 'aria-label': 'ทบทวน ' + d.name }), end = () => { box.close(); box.remove(); emit('change', { kind: 'decks', id }); };
-  const show = open => {
-    const c = S.decks.get(id)?.cards.find(c => c.id === q[0]); if (!c && q.length) { q.shift(); return show(); }
-    const head = h('header', null, h('b', null, d.name), h('span', null, `${done} / ${total}`), btn('x', 'ปิด', end));
-    if (!c) return box.replaceChildren(head, h('div', { class: 'card' }, h('p', null, 'ทบทวนครบแล้ว')), h('div', { class: 'acts' }, h('button', { type: 'button', class: 'pri', onclick: end }, 'เสร็จ')));
-    const say = g => { grade(id, c.id, g); q.shift(); if (g === 0) q.push(c.id); else done++; show(); };
-    box.replaceChildren(head, h('div', { class: 'card' }, h('p', null, c.q), open ? h('p', { class: 'back' }, c.a) : null), h('div', { class: 'acts' }, open ? [['จำไม่ได้', 0, 'sec'], ['พอได้', 1, 'sec'], ['จำได้', 2, 'pri']].map(([t, g, k]) => h('button', { type: 'button', class: k, onclick: () => say(g) }, t)) : h('button', { type: 'button', class: 'pri', onclick: () => show(true) }, 'ดูคำตอบ')));
-  };
-  box.addEventListener('cancel', e => { e.preventDefault(); end(); }); document.body.append(box); show(); box.showModal();
-}
-export async function edit(id, go) {
-  const d = S.decks.get(id), name = h('input', { id: 'deck-name', value: d?.name || '', placeholder: 'ชื่อชุดการ์ด', maxlength: '120', autocomplete: 'off' }), list = h('div', { class: 'cardlist' });
-  const row = c => { const r = h('div', { 'data-id': c?.id || '' }, h('textarea', { rows: 2, placeholder: 'คำถาม', 'aria-label': 'คำถาม' }), h('textarea', { rows: 2, placeholder: 'คำตอบ', 'aria-label': 'คำตอบ' }), btn('trash', 'ลบการ์ดนี้', () => r.remove())); const [q, a] = r.querySelectorAll('textarea'); q.value = c?.q || ''; a.value = c?.a || ''; list.append(r); return q; };
-  (d?.cards.length ? d.cards : [null, null]).forEach(row);
-  if (!await dialog(d ? 'แก้ชุดการ์ด' : 'ชุดการ์ดใหม่', h('div', { class: 'bookform' }, h('label', null, 'ชื่อ', name), list, h('button', { type: 'button', class: 'sec', onclick: () => row().focus() }, 'เพิ่มการ์ด')), [['ยกเลิก', null], ['บันทึก', true]])) return;
-  const rows = [...list.children].map(r => { const [q, a] = r.querySelectorAll('textarea'); return { id: r.dataset.id, front: q.value.trim(), back: a.value.trim() }; }).filter(r => r.front || r.back), keep = new Set(rows.map(r => r.id));
-  if (d) await go('edit_cards', { deck_id: id, updates: rows.filter(r => r.id), remove: d.cards.filter(c => !keep.has(c.id)).map(c => c.id) });
-  await go('save_deck', { ...(d ? { deck_id: id } : {}), name: name.value.trim() || d?.name || 'การ์ดใหม่', cards: rows.filter(r => !r.id).map(({ front, back }) => ({ front, back })) });
-}
-
-// ---------- elements ----------
 const ln = (...p) => ({ t: 'shape', k: 'line', c: '#16181f', w: 3, p }), ar = (...p) => ({ ...ln(...p), k: 'arrow' }), poly = (c, fill, ...p) => ({ t: 'shape', k: 'poly', c, w: 3, fill, p });
 const star = Array.from({ length: 10 }, (_, i) => { const r = i % 2 ? 34 : 80, a = i * Math.PI / 5 - Math.PI / 2; return [80 + r * Math.cos(a), 80 + r * Math.sin(a)]; }).flat();
 const BUILT = [

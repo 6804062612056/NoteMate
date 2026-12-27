@@ -1,16 +1,16 @@
 // The writing surface: scrolling pages, pencil and touch input, selection.
 import { S, app, put, tx, uid, undo, redo, on, emit, putAsset, loadImage, image } from './store.js';
 import * as K from './ink.js';
+import * as Fonts from './fonts.js';
 import { h, $, btn, toast, menu, popover } from './ui.js';
 import { keysButton } from './keys.js';
 
 export const COLORS = ['#16181f', '#2447f9', '#e0312f', '#0c8a5b', '#f08a00', '#8a3ffc', '#7a7f8c', '#ffffff'];
 export const MARKS = ['#ffe44d', '#9cf09a', '#8fd8ff', '#ffb0d0', '#ffc27a', '#d5bcff'];
-export const NOTES = ['#ffe066', '#b9f0c8', '#bfe3ff', '#ffc9dc', '#ffffff'];
 export const TAPES = ['#f2a900', '#e0312f', '#2447f9', '#0c8a5b', '#16181f'];
-// The colours on the bar: the person's own, else the ones above. kind: pen, marker, note or tape
-export const colorsOf = kind => { const l = S.settings['colors_' + kind]; return Array.isArray(l) && l.length ? l : { pen: COLORS.slice(0, 5), marker: MARKS, note: NOTES, tape: TAPES }[kind]; };
-export const TOOLS = { hand: 'เลื่อน', ball: 'ปากกาลูกลื่น', fountain: 'ปากกาหมึกซึม', brush: 'พู่กัน', marker: 'ไฮไลต์', eraser: 'ยางลบ', lasso: 'เลือก', shape: 'รูปทรง', text: 'ข้อความ', note: 'โน้ตแปะ', tape: 'เทปปิดคำตอบ', ask: 'วงถาม AI', laser: 'เลเซอร์' };
+// The colours on the bar: the person's own, else the ones above. kind: pen, marker or tape
+export const colorsOf = kind => { const l = S.settings['colors_' + kind]; return Array.isArray(l) && l.length ? l : { pen: COLORS.slice(0, 5), marker: MARKS, tape: TAPES }[kind]; };
+export const TOOLS = { hand: 'เลื่อน', ball: 'ปากกาลูกลื่น', fountain: 'ปากกาหมึกซึม', brush: 'พู่กัน', marker: 'ไฮไลต์', eraser: 'ยางลบ', lasso: 'เลือก', shape: 'รูปทรง', text: 'ข้อความ', tape: 'เทปปิดคำตอบ', ask: 'วงถาม AI', laser: 'เลเซอร์' };
 export const PENS = ['fountain', 'ball', 'brush'];
 // Three sizes on the bar for each kind of tool. The three pens share theirs: the size belongs to the bar, not to a pen. l: the sizes, i: the one in use
 export const WIDTHS = { pen: [2.5, 4, 7], marker: [16, 26, 42], eraser: [14, 26, 60], shape: [2, 3, 6], text: [20, 26, 40], tape: [28, 40, 64] };
@@ -20,7 +20,7 @@ export const T = {
   tool: 'fountain', last: 'fountain', pen: 'fountain', // pen: the one behind the pen button of the bar
   ball: { c: '#16181f', w: 4 }, fountain: { c: '#2447f9', w: 4 }, brush: { c: '#16181f', w: 4 }, marker: { c: '#ffe44d', w: 26 },
   eraser: { w: 26, mode: 'stroke' }, lasso: {}, shape: { c: '#16181f', w: 3, k: 'rect', fill: null, dash: false },
-  text: { c: '#16181f', w: 26, font: 'sans', b: false, align: 'left' }, note: { bg: '#ffe066' }, tape: { c: '#f2a900', w: 40 }, laser: { c: '#ff2b2b' }, ask: { auto: false }, hand: {},
+  text: { c: '#16181f', w: 26, font: 'sans', b: false, u: false, align: 'left' }, tape: { c: '#f2a900', w: 40 }, laser: { c: '#ff2b2b' }, ask: { auto: false }, hand: {},
 };
 try { const t = JSON.parse(localStorage.cn_tools || '{}'); for (const k in t) if (T[k] && typeof T[k] === 'object') Object.assign(T[k], t[k]); if (PENS.includes(t.pen)) T.tool = T.last = T.pen = t.pen; for (const k in T.sizes) { const s = T.sizes[k], n = k === 'pen' ? 'fountain' : k, near = !t.sizes && t[n]?.w ? s.l.reduce((b, v, i) => Math.abs(v - t[n].w) < Math.abs(s.l[b] - t[n].w) ? i : b, 0) : s.i; setSize(n, near, s.l[near]); } } catch { }
 // Size number i on the bar becomes w and is the one in use.
@@ -290,16 +290,23 @@ export function editText(it, pid) {
   commitText(); const isNew = !it.id; textEd = { it, pid, id: it.id, isNew, was: it.text || '', look: it, step: uid('text:') }; if (it.id) select(null);
   const ta = textEd.ta = h('textarea', { id: 'textbox', spellcheck: 'false', 'aria-label': 'ข้อความบนหน้า' }); ta.value = it.text;
   const pad = it.t === 'note' ? 18 : 0;
-  ta.style.cssText = `width:${it.w}px;padding:${pad}px;font:${it.b ? 700 : 400} ${it.size}px/1.5 ${K.FONTS[it.font] || K.FONTS.sans};color:${it.c};text-align:${it.align || 'left'};background:${it.t === 'note' ? it.bg : 'transparent'}`;
-  box.append(ta); ta.oninput = () => { grow(); saveSoon(); }; ta.onblur = () => setTimeout(() => textEd?.ta === ta && document.activeElement !== ta && commitText(), 120);
+  ta.style.cssText = `width:${it.w}px;padding:${pad}px;font:${it.b ? 700 : 400} ${it.size}px/1.5 ${Fonts.css(it.font)};text-decoration:${it.u ? 'underline' : 'none'};color:${it.c};text-align:${it.align || 'left'};background:${it.t === 'note' ? it.bg : 'transparent'}`;
+  box.append(ta); ta.oninput = () => { grow(); saveSoon(); }; ta.onblur = () => setTimeout(() => textEd?.ta === ta && document.activeElement !== ta && !document.activeElement?.closest('.pop') && commitText(), 120); // choosing a font or a size in a panel belongs to the typing
   ta.onkeydown = e => { if (e.key === 'Escape') commitText(); e.stopPropagation(); };
-  textEd.bar = textBar(); grow(); placeText(); ta.focus({ preventScroll: true }); redraw();
+  textEd.bar = textBar(); grow(); placeText(); ta.focus({ preventScroll: true }); redraw(); emit('tool');
   if (matchMedia('(pointer:coarse)').matches) { const i = nbOf().pages.indexOf(pid), y = (tops[i] + it.y - V.y) * V.z; if (y > H * .35) pan(0, H * .25 - y); } // keep the line above the keyboard
 }
-function textBar() {
-  const b = h('div', { id: 'textbar', role: 'toolbar', 'aria-label': 'จัดข้อความ' }), set = o => { const t = textEd; t.it = { ...t.it, ...o }; Object.assign(t.ta.style, { font: `${t.it.b ? 700 : 400} ${t.it.size}px/1.5 ${K.FONTS[t.it.font] || K.FONTS.sans}`, color: t.it.c }); grow(); saveSoon(); };
-  b.append(keysButton(() => textEd.ta), h('button', { type: 'button', class: 'ib', 'aria-label': 'ตัวเล็กลง', onclick: () => set({ size: Math.max(10, textEd.it.size - 4) }) }, 'ก−'), h('button', { type: 'button', class: 'ib', 'aria-label': 'ตัวใหญ่ขึ้น', onclick: () => set({ size: Math.min(160, textEd.it.size + 4) }) }, 'ก+'), h('button', { type: 'button', class: 'ib', 'aria-label': 'ตัวหนา', onclick: () => set({ b: !textEd.it.b }) }, h('b', null, 'ห')),
-    ...colorsOf('pen').slice(0, 4).map(c => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': 'สี ' + c, onclick: () => set({ c }) })), btn('done', 'เสร็จ', () => commitText()));
+// The style of the box being typed in, else the one the next box gets. The bar shows it.
+export const editing = () => !!textEd;
+export const textStyle = () => textEd ? { size: textEd.it.size, font: textEd.it.font, b: !!textEd.it.b, u: !!textEd.it.u, c: textEd.it.c } : { size: T.text.w, font: T.text.font, b: !!T.text.b, u: !!T.text.u, c: T.text.c };
+export function styleText(o) { // size, font, b, u, c: for the box being typed in, and for the next ones
+  const t = textEd; if (t) { t.it = { ...t.it, ...o }; const i = t.it; Object.assign(t.ta.style, { font: `${i.b ? 700 : 400} ${i.size}px/1.5 ${Fonts.css(i.font)}`, textDecoration: i.u ? 'underline' : 'none', color: i.c }); grow(); saveSoon(); if (o.font) Fonts.use(Fonts.label(o.font)).then(() => textEd === t && grow()); }
+  const { size, ...rest } = o; if (t?.it.t !== 'note') adjust('text', size ? { ...rest, w: size } : rest); keepTools();
+}
+export const focusText = () => textEd?.ta.focus({ preventScroll: true });
+function textBar() { // beside the box: what is needed while typing. The rest is on the bar
+  const b = h('div', { id: 'textbar', role: 'toolbar', 'aria-label': 'จัดข้อความ' });
+  b.append(keysButton(() => textEd.ta), ...colorsOf('pen').slice(0, 5).map(c => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': 'สี ' + c, onclick: () => styleText({ c }) })), btn('done', 'เสร็จ', () => commitText()));
   b.addEventListener('pointerdown', e => e.preventDefault()); b.addEventListener('mousedown', e => e.preventDefault()); box.append(b); return b;
 }
 function grow() { const { ta, it } = textEd; ta.style.height = '0'; ta.style.height = Math.max(ta.scrollHeight, it.t === 'note' ? it.h || 160 : 0) + 'px'; }
@@ -317,7 +324,7 @@ export function keepText(last) {
   tx('ข้อความ', () => setItems(t.pid, !text && !blank ? p.items.filter(i => i.id !== t.id) : there ? p.items.map(i => i.id === t.id ? it : i) : [...p.items, it]), t.step);
 }
 export function commitText() {
-  if (!textEd) return; keepText(true); const { ta, bar: tb } = textEd; textEd = null; tb.remove(); ta.remove(); scrollTo(0, 0); clampV(); redraw();
+  if (!textEd) return; keepText(true); const { ta, bar: tb } = textEd; textEd = null; tb.remove(); ta.remove(); scrollTo(0, 0); clampV(); redraw(); emit('tool');
 }
 
 // ---------- pointers ----------
@@ -335,7 +342,7 @@ function down(e) {
   if (e.pointerType === 'pen') { penAt = performance.now(); if (!penSeen) { penSeen = true; emit('pen'); } }
   if (e.pointerType === 'touch' && ((act && act.pen) || performance.now() - penAt < 350)) return; // resting palm
   if (e.pointerType === 'pen') rest();
-  commitText(); vel = null; land(); const q = local(e); try { live.setPointerCapture(e.pointerId); } catch { }
+  const typed = !!textEd; commitText(); vel = null; land(); const q = local(e); try { live.setPointerCapture(e.pointerId); } catch { }
   pts.set(e.pointerId, { ...q, type: e.pointerType });
   const touches = [...pts.values()].filter(p => p.type === 'touch');
   if (touches.length === 1) tap = { t: performance.now(), n: 1, d: 0 }; else if (tap && touches.length > 1) tap.n = Math.max(tap.n, touches.length);
@@ -344,7 +351,7 @@ function down(e) {
   if (crop && !drags) { const k = cropHit(q); if (k) { act = { id: e.pointerId, pid: crop.pid, pen: e.pointerType === 'pen', crop: k, q0: q, p0: cropAt(q), f0: crop.f, F0: crop.F }; placeBar(); } else endCrop(true); return; }
   const held = e.pointerType === 'touch' && T.tool === 'lasso' && onSel(q); // a finger moves what is selected, also when fingers otherwise scroll
   if (T.tool === 'hand' || !draws(e) && !held || drags) { panAt = { ...q, t: performance.now(), sx: q.x, sy: q.y, from: app.page, right: rightOf(e) }; return; }
-  begin(e, q);
+  begin(e, q); if (act) act.typed = typed;
 }
 // The pencil comes down while fingers or the palm lie on the screen: from here they are only resting, until they are lifted.
 function rest() {
@@ -437,9 +444,10 @@ function up(e) {
   } else if (a.lasso) {
     if (still || a.lasso.length < 4) { const i = p.items.findLast(i => K.hit(i, a.sx, a.sy, 10 / V.z)); if (i) select([i.id], p.id); else if (clip) menuPaste(q); }
     else select(p.items.filter(i => K.inLasso(i, a.lasso)).map(i => i.id), p.id);
-  } else if (T.tool === 'text' || T.tool === 'note') {
+  } else if (T.tool === 'text') {
+    if (a.typed) return; // this tap only closed the box that was being typed in
     const i = p.items.findLast(i => (i.t === 'text' || i.t === 'note') && K.hit(i, a.sx, a.sy)); const go = it => inTouch(e, () => editText(it, p.id));
-    if (i) return go(i); const t = T.text; go(T.tool === 'note' ? { t: 'note', x: Math.min(a.sx, p.w - 270), y: a.sy, w: 260, h: 180, text: '', size: 24, c: '#16181f', font: 'hand', bg: T.note.bg } : { t: 'text', x: a.sx, y: a.sy - t.w * .75, w: Math.max(160, p.w - a.sx - 60), text: '', size: t.w, c: t.c, font: t.font, b: t.b, align: t.align });
+    if (i) return go(i); const t = T.text; go({ t: 'text', x: a.sx, y: a.sy - t.w * .75, w: Math.max(160, p.w - a.sx - 60), text: '', size: t.w, c: t.c, font: t.font, b: t.b, u: t.u, align: t.align });
   }
 }
 function menuPaste(q) { const a = h('i', { style: `position:absolute;left:${q.x}px;top:${q.y}px` }); box.append(a); menu(a, [['paste', 'วาง', () => paste()]]); setTimeout(() => a.remove(), 50); }

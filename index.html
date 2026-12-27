@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <title>NoteMate</title>
-<meta name="claude:search" content="A handwriting notebook app for iPad in Thai. Write with a pencil or finger on paper pages, keep notebooks in folders, import PDFs and pictures, and ask AI to read, write, draw and organise everything. Yellow library shelf, white paper, notebook tabs and a tool bar on top, and a circling pen that sends a picture to AI. Also: digital notebook, note-taking app, PDF annotator.">
+<meta name="claude:search" content="A handwriting notebook app for iPad in Thai. Write with a pencil or finger on paper pages, keep notebooks in folders, import PDFs and pictures, and ask AI to read, write, draw and organise everything. A library in the look the person chooses, white paper, notebook tabs and a tool bar on top, and a circling pen that sends a picture to AI. Also: digital notebook, note-taking app, PDF annotator.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="NoteMate">
 <meta name="theme-color" content="#ffd43b">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700&family=Mali:wght@400;700&family=Noto+Serif+Thai:wght@400;700&display=swap">
 <link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="css/app.css">
@@ -18,16 +19,15 @@
 <div id="library">
   <aside id="side"></aside>
   <main>
+    <button id="out" type="button" hidden><span></span></button>
     <header>
-      <h2 id="shelf-title">สมุดทั้งหมด</h2>
-      <button id="folder-more" type="button" class="sec" hidden>จัดการโฟลเดอร์</button>
+      <h2 id="shelf-title">สมุดของฉัน</h2>
+      <button id="folder-more" type="button" class="ib" aria-label="จัดการโฟลเดอร์" title="จัดการโฟลเดอร์" hidden></button>
       <button id="empty-trash" type="button" class="danger" hidden>ล้างถังขยะ</button>
-      <div class="row end">
-        <button id="new" type="button" class="pri">สร้างใหม่</button>
-      </div>
+      <button id="new" type="button" class="pri end">สร้างใหม่</button>
     </header>
     <div class="row bar"><input id="find" type="search" placeholder="ค้นชื่อสมุดและข้อความในหน้า" aria-label="ค้นหา" autocomplete="off">
-      <select id="sort" aria-label="เรียงตาม"><option value="updated">แก้ล่าสุด</option><option value="created">สร้างล่าสุด</option><option value="name">ชื่อ</option></select></div>
+      <select id="sort" aria-label="เรียงตาม"><option value="updated">แก้ล่าสุด</option><option value="created">สร้างล่าสุด</option><option value="name">ชื่อ</option><option value="manual">จัดเอง</option></select><button id="as-list" type="button" class="ib"></button></div>
     <div id="grid"></div><div id="none" hidden></div><div id="results" hidden></div>
   </main>
 </div>
@@ -44,7 +44,8 @@
 <aside id="claude" aria-label="AI" hidden></aside>
 <script type="module">
 import { icon, $ } from './js/ui.js';
-for (const [id, n] of Object.entries({ back: 'home', search: 'search', 'tab-add': 'plus', list: 'pages', undo: 'undo', redo: 'redo', mark: 'mark', add: 'addpage', more: 'more', prev: 'back', next: 'next' })) $('#' + id).append(icon(n));
+for (const [id, n] of Object.entries({ back: 'home', search: 'search', 'tab-add': 'plus', list: 'pages', undo: 'undo', redo: 'redo', mark: 'mark', add: 'addpage', more: 'more', prev: 'back', next: 'next', 'folder-more': 'more' })) $('#' + id).append(icon(n));
+$('#out').prepend(icon('back', 20)); $('#new').prepend(icon('plus', 20));
 import './js/main.js';
 </script>
 </body>

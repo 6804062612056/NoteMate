@@ -9,6 +9,7 @@ export function h(tag, props, ...kids) {
   e.append(...kids.flat(9).filter(k => k != null && k !== false)); return e;
 }
 const P = {
+  list: 'M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01', bold: 'M7 5h6a3.500 3.500 0 010 7H7zM7 12h7a3.500 3.500 0 010 7H7zM7 5v14', under: 'M7 4v7a5 5 0 0010 0V4M5 20h14', check: 'M4 6l2 2 3-4M4 15l2 2 3-4M13 6h7M13 16h7', cols: 'M4 5h7v14H4zM13 5h7v14h-7z', minus: 'M5 12h14', addfold: 'M3 6h6l2 2.500h10V19H3zM12 11.500v5M9.500 14h5', move: 'M12 4v16M4 12h16M12 4L9.500 6.500M12 4l2.500 2.500M12 20l-2.500-2.500M12 20l2.500-2.500M4 12l2.500-2.500M4 12l2.500 2.500M20 12l-2.500-2.500M20 12l-2.500 2.500', tall: 'M7 3.500h10v17H7z', flat: 'M3.500 7h17v10h-17z',
   chart: 'M4 20h16M7 16.500v-5M12 16.500V5M17 16.500V9',
   rect: 'M4 6h16v12H4z', ellipse: 'M12 18.5c4.700 0 8.500-2.900 8.500-6.500S16.700 5.500 12 5.500 3.500 8.400 3.500 12s3.800 6.500 8.500 6.500z', triangle: 'M12 5l8.500 14h-17z', line: 'M5 19L19 5', arrow: 'M5 19L19 5M10.500 5H19v8.500',
   solid: 'M3 12h18', dashed: 'M3 12h3.500M10.200 12h3.500M17.500 12H21', hollow: 'M5 5h14v14H5z', filled: 'M5 5h14v14H5zM5 11l6-6M5 17L17 5M7.500 19L19 7.500M13.500 19l5.500-5.500',
@@ -27,13 +28,17 @@ export const icon = (n, s = 24) => { const v = document.createElementNS('http://
 export const btn = (ic, label, onclick, props) => h('button', { type: 'button', class: 'ib', 'aria-label': label, title: label, onclick, ...props }, icon(ic));
 
 export const touchy = () => matchMedia('(pointer:coarse)').matches;
-let tt; export function toast(m) { let t = $('#toast'); if (!t) document.body.append(t = h('div', { id: 'toast', role: 'status' })); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2600); }
+const onTop = () => [...document.querySelectorAll('dialog[open]')].at(-1) || document.body; // what is outside an open window cannot be seen or tapped
+let tt; export function toast(m, act) { // act: [label, function], as for taking a deletion back
+  let t = $('#toast'); if (!t) t = h('div', { id: 'toast', role: 'status' }); if (t.parentNode !== onTop()) onTop().append(t);
+  t.replaceChildren(m, act ? h('button', { type: 'button', onclick: () => { t.classList.remove('on'); act[1](); } }, act[0]) : ''); t.classList.toggle('acts', !!act); t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), act ? 6000 : 2600);
+}
 let pop = null;
 export function closePop() { pop?.remove(); pop = null; }
 export const popKey = () => pop?.key; // which button of the bar the open panel belongs to. The bar is drawn anew often, so the button itself may be another one by now
 export function popover(at, ...kids) {
   const again = pop?.at === at; closePop(); if (again) return;
-  pop = h('div', { class: 'pop', role: 'dialog' }, kids); pop.at = at; pop.key = at.dataset?.p; document.body.append(pop);
+  pop = h('div', { class: 'pop', role: 'dialog' }, kids); pop.at = at; pop.key = at.dataset?.p; (at.closest?.('dialog') || document.body).append(pop);
   const r = at.getBoundingClientRect(), b = pop.getBoundingClientRect(), side = document.documentElement.dataset.bar !== 'top' && at.closest('#rail');
   let x = side ? (S_right() ? r.left - b.width - 10 : r.right + 10) : at.closest('#rail') ? r.left + r.width / 2 - b.width / 2 : r.right - b.width, y = side ? r.top - 10 : r.bottom + 8;
   pop.style.left = Math.max(8, Math.min(innerWidth - b.width - 8, x)) + 'px'; pop.style.top = Math.max(8, Math.min(innerHeight - b.height - 8, y)) + 'px'; return pop;
@@ -52,6 +57,13 @@ export function dialog(title, body, actions) {
 // Settings rows: a name and a hint on one side, the control on the other.
 export const line = (name, hint, control, cls = '') => h('label', { class: 'line ' + cls }, h('span', { class: 'what' }, name, hint && h('small', null, hint)), control);
 export const group = (title, ...lines) => h('section', { class: 'group' }, title && h('h3', null, title), h('div', { class: 'lines' }, lines));
+// A page of its own over the whole screen, as the settings are. fill gets the window and what closes it.
+export function sheet(cls, title, fill) {
+  return new Promise(ok => {
+    const d = h('dialog', { class: 'sheet ' + cls, 'aria-label': title }), done = () => { closePop(); d.close(); d.remove(); ok(); };
+    d.append(...[fill(d, done)].flat().filter(Boolean)); d.addEventListener('cancel', e => { if (e.target !== d) return; e.preventDefault(); pop ? closePop() : done(); }); document.body.append(d); d.showModal(); if (touchy()) document.activeElement?.blur();
+  });
+}
 export async function askText(title, value = '', label = 'ชื่อ') { const i = h('input', { id: 'ask-text', value, maxlength: '120', autocomplete: 'off' }); if (!touchy()) setTimeout(() => i.select(), 50); return await dialog(title, h('label', null, label, i), [['ยกเลิก', null], ['ตกลง', true]]) ? i.value.trim() : null; }
 export const confirmBox = (title, text, yes = 'ลบถาวร') => dialog(title, h('p', null, text), [['ยกเลิก', false], [yes, true, 'danger']]);
 export const pick = (accept, multiple) => new Promise(ok => { const i = h('input', { type: 'file', accept, multiple, style: 'display:none' }); document.body.append(i); i.onchange = () => { ok([...i.files]); i.remove(); }; i.oncancel = () => { ok([]); i.remove(); }; i.click(); });

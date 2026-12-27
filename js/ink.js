@@ -1,9 +1,10 @@
 // Geometry, drawing and hit testing for page items. Page units: A4 portrait is 1000 x 1414.
 import { getStrokeOutlinePoints } from '../vendor/freehand.js';
 import { image, failed } from './store.js';
+import * as Fonts from './fonts.js';
+import * as Papers from './papers.js';
 
-export const FONTS = { sans: 'Anuphan, "Noto Sans Thai", sans-serif', hand: 'Mali, "Noto Sans Thai", cursive', serif: '"Noto Serif Thai", Georgia, serif', mono: 'ui-monospace, Menlo, monospace' };
-export const PAPERS = { blank: 'เปล่า', ruled: 'เส้นบรรทัด', grid: 'ตาราง', dots: 'จุด', cornell: 'คอร์เนลล์', todo: 'เช็กลิสต์', week: 'แพลนรายสัปดาห์', music: 'บรรทัดห้าเส้น' };
+export const PAPERS = Papers.PAPERS;
 export const PAPER_COLORS = { white: '#ffffff', yellow: '#fff6cc', dark: '#22242b' };
 const PENS = { ball: { thinning: .12, k: 1 }, fountain: { thinning: .6, k: 1.25 }, brush: { thinning: .85, k: 2.2 } };
 
@@ -124,7 +125,7 @@ export const two = v => Math.round(v * 100) / 100;
 // ---------- text ----------
 const mctx = document.createElement('canvas').getContext('2d');
 const seg = window.Intl?.Segmenter ? new Intl.Segmenter('th', { granularity: 'word' }) : null;
-const fontOf = i => `${i.b ? 700 : 400} ${i.size}px ${FONTS[i.font] || FONTS.sans}`;
+const fontOf = i => `${i.b ? 700 : 400} ${i.size}px ${Fonts.css(i.font)}`;
 export function layout(i) {
   let l = lays.get(i); if (l) return l;
   mctx.font = fontOf(i);
@@ -210,6 +211,7 @@ export function drawItem(c, i, dark) {
       c.font = fontOf(i); c.fillStyle = i.c; c.textBaseline = 'alphabetic'; c.textAlign = i.align || 'left';
       const x = i.align === 'center' ? i.w / 2 : i.align === 'right' ? i.w - L.pad : L.pad;
       L.lines.forEach((t, k) => c.fillText(t, x, L.pad + k * L.lh + i.size * 1.08));
+      if (i.u) L.lines.forEach((t, k) => { const w = Math.min(i.w - L.pad * 2, c.measureText(t).width); if (t.trim()) c.fillRect(i.align === 'center' ? x - w / 2 : i.align === 'right' ? x - w : x, L.pad + k * L.lh + i.size * 1.22, w, Math.max(1, i.size * .06)); });
     }
   }
   c.restore();
@@ -254,23 +256,9 @@ export function drawPaper(c, p) {
   c.fillStyle = PAPER_COLORS[p.paper.color] || '#fff'; c.fillRect(0, 0, w, h);
   if (p.bg) {
     const px = Math.abs(c.getTransform().a) * w, im = image(p.bg, px); if (im) return c.drawImage(im, 0, 0, w, h); if (px < 400) return;
-    c.fillStyle = '#7a7f8c'; c.font = `400 26px ${FONTS.sans}`; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillText(failed(p.bg) ? 'ยังเปิดหน้านี้ไม่ได้ ไฟล์อยู่ใน Google Drive' : 'กำลังเปิดหน้านี้…', w / 2, Math.min(h / 2, 300)); return;
+    c.fillStyle = '#7a7f8c'; c.font = `400 26px ${Fonts.css('sans')}`; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillText(failed(p.bg) ? 'ยังเปิดหน้านี้ไม่ได้ ไฟล์อยู่ใน Google Drive' : 'กำลังเปิดหน้านี้…', w / 2, Math.min(h / 2, 300)); return;
   }
-  const line = dark ? '#474b57' : '#c9d3ee', red = dark ? '#8a4a55' : '#f0a5a5';
-  c.strokeStyle = line; c.fillStyle = dark ? '#5d6270' : '#aab6d8'; c.lineWidth = 1.2; c.beginPath();
-  const H = (y, a = 0, b = w) => { c.moveTo(a, y); c.lineTo(b, y); }, V = (x, a = 0, b = h) => { c.moveTo(x, a); c.lineTo(x, b); };
-  if (k === 'ruled') { for (let y = 130; y < h - 30; y += 40) H(y); }
-  if (k === 'grid') { for (let y = 40; y < h; y += 40) H(y); for (let x = 40; x < w; x += 40) V(x); }
-  if (k === 'dots') for (let y = 40; y < h; y += 40) for (let x = 40; x < w; x += 40) c.fillRect(x - 1.5, y - 1.5, 3, 3);
-  if (k === 'cornell') { for (let y = 170; y < h - 250; y += 40) H(y, 290, w - 40); }
-  if (k === 'todo') { for (let y = 170; y < h - 40; y += 54) { c.rect(60, y - 32, 24, 24); H(y, 105, w - 60); } }
-  if (k === 'music') for (let y = 120; y < h - 90; y += 130) for (let n = 0; n < 5; n++) H(y + n * 13, 50, w - 50);
-  if (k === 'week') { const g = (h - 150) / 4; for (let r = 0; r < 4; r++) { c.rect(50, 110 + r * g, w / 2 - 60, g - 16); c.rect(w / 2 + 10, 110 + r * g, w / 2 - 60, g - 16); } }
-  c.stroke();
-  if (k === 'week') { c.fillStyle = dark ? '#c5c9d6' : '#5b678c'; c.font = `600 20px ${FONTS.sans}`; c.textAlign = 'left'; c.textBaseline = 'alphabetic'; const g = (h - 150) / 4;['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์', 'อาทิตย์', 'บันทึก'].forEach((d, i) => c.fillText(d, i % 2 ? w / 2 + 26 : 66, 142 + (i >> 1) * g)); }
-  c.strokeStyle = red; c.beginPath();
-  if (k === 'ruled') V(110); if (k === 'cornell') { V(270, 110, h - 230); H(110, 40, w - 40); H(h - 230, 40, w - 40); }
-  c.stroke();
+  Papers.draw(c, p, k, { dark, font: Fonts.css('sans'), pic: p.pic, sheet: PAPER_COLORS[p.paper.color] || '#fff' });
 }
 export function drawPage(c, p, skip, clip) {
   drawPaper(c, p); const dark = isDark(p);

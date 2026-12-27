@@ -6,7 +6,6 @@ const INK = ['#16181f', '#5a5f6b', '#9a9ea8', '#d9dade', '#ffffff', '#e0312f', '
 const PRESETS = {
   pen: INK, tape: ['#f2a900', '#e0312f', '#2447f9', '#0c8a5b', '#16181f', '#ff8fb8', '#8a3ffc', '#3fb3cf', '#a54417', '#9a9ea8'],
   marker: ['#ffe44d', '#ffd43b', '#ffc27a', '#ffab91', '#ffb0d0', '#f3b6ff', '#d5bcff', '#b8c4ff', '#8fd8ff', '#9ff0e6', '#9cf09a', '#d3f36b', '#e6d5b8', '#d9dade', '#ff8a8a'],
-  note: ['#ffe066', '#fff3b0', '#ffd6a5', '#ffc9dc', '#ffb4a8', '#e5d4ff', '#c9d4ff', '#bfe3ff', '#bff3ee', '#b9f0c8', '#e0f5a9', '#f1e4d0', '#ffffff', '#e8e9ed', '#c4c7cf'],
 };
 const presets = kind => { const l = S.settings['presets_' + kind]; return Array.isArray(l) && l.length ? l : PRESETS[kind]; };
 const hsl = (H, s, l) => '#' + [0, 8, 4].map(n => { const k = (n + H / 30) % 12, v = l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); return Math.round(v * 255).toString(16).padStart(2, '0'); }).join('');

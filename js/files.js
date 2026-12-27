@@ -1,6 +1,7 @@
 // PDF and image import, PDF/PNG export, backup files.
 import { S, putAsset, getAsset, putAudio, getAudio, loadImage, ensure, uid, tx, put, markLoaded, packPage, unpackPage } from './store.js';
 import * as K from './ink.js';
+import * as Fonts from './fonts.js';
 import { isPdf, fileOf, openPdf, sizeOf } from './pdfs.js';
 const toBlob = (cv, t = 'image/jpeg', q = .85) => new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error('สร้างรูปไม่ได้')), t, q));
 
@@ -18,7 +19,7 @@ export async function importPdf(file, onProgress) {
   return out.map(p => ({ ...p, bg: id + p.bg }));
 }
 export async function ready(p, whole) { // whole: stop rather than give out a page whose background is missing
-  await Promise.all(p.items.map(i => i.src).filter(Boolean).map(i => loadImage(i).catch(() => 0))); await document.fonts?.ready;
+  await Promise.all(p.items.map(i => i.src).filter(Boolean).map(i => loadImage(i).catch(() => 0))); await Fonts.ready(p.items); await document.fonts?.ready;
   if (p.bg) await loadImage(p.bg).catch(e => { if (whole) throw new Error('ยังเปิดไฟล์ของบางหน้าไม่ได้ เชื่อม Google Drive แล้วลองอีกครั้ง', { cause: e }); }); // last: a PDF page is not kept for long
 }
 export async function pageBlob(p, scale = 2, type = 'image/png', only, whole) { await ready(p, whole); return toBlob(K.pageCanvas(p, scale, only), type, .9); }

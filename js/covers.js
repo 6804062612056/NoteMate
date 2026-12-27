@@ -1,6 +1,7 @@
 // The first page of each notebook as its cover in the library. The pictures are small, made on this device and kept on it, so that the library opens at once.
 import { S, ensure, hasAsset, image, loadImage, loadSmall } from './store.js';
 import * as K from './ink.js';
+import * as Fonts from './fonts.js';
 import * as Drive from './drive.js';
 import { isPdf, fileOf } from './pdfs.js';
 
@@ -39,7 +40,7 @@ async function make(n) {
   if (!blank) {
     if (p.bg) { if (!await here(isPdf(p.bg) ? fileOf(p.bg) : p.bg)) return false; await (isPdf(p.bg) ? loadSmall(p.bg) : loadImage(p.bg)); }
     for (const i of p.items) if (i.src && await here(i.src)) await loadImage(i.src).catch(() => 0);
-    await document.fonts?.ready; if (p.bg && !image(p.bg, 399)) return false; const cv = K.pageCanvas(p, 399 / p.w); blob = await new Promise(ok => cv.toBlob(ok, 'image/jpeg', .85)); cv.width = 0; if (!blob) return false;
+    await Fonts.ready(p.items); await document.fonts?.ready; if (p.bg && !image(p.bg, 399)) return false; const cv = K.pageCanvas(p, 399 / p.w); blob = await new Promise(ok => cv.toBlob(ok, 'image/jpeg', .85)); cv.width = 0; if (!blob) return false;
   }
   if (!S.notebooks.has(n.id)) return false; const was = have.get(n.id); if (was?.url) setTimeout(() => URL.revokeObjectURL(was.url), 5000);
   const now = S.pages.get(p.id) === p ? key : ''; // changed again meanwhile
