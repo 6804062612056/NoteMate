@@ -14,7 +14,7 @@ export const mode = () => S.settings.ai_ask in MODES ? S.settings.ai_ask : 'key'
 
 // ---------- which commands need a yes ----------
 export const LOOK = new Set(['update_settings', 'set_tool', 'set_colors']); // these are gathered on one card at the end of the answer
-const FREE = new Set(['get_state', 'get_settings', 'list_library', 'search', 'list_pages', 'read_page', 'read_pages', 'view_page', 'count_things', 'get_usage', 'check_update', 'list_fonts', 'list_elements', 'open_notebook', 'close_tab', 'show_library', 'go_to_page', 'select_items', 'set_zoom', 'show_panel', 'undo', 'redo', 'put_back', 'send_drawing', 'create_picture', 'find_pictures', 'export', 'import_files', 'sync_now', 'save_to_drive']); // reading and showing, and what has a window of its own
+const FREE = new Set(['get_state', 'get_settings', 'list_library', 'search', 'list_pages', 'read_page', 'read_pages', 'view_page', 'count_things', 'get_usage', 'check_update', 'list_fonts', 'list_elements', 'open_notebook', 'close_tab', 'show_library', 'go_to_page', 'select_items', 'set_zoom', 'show_panel', 'undo', 'redo', 'put_back', 'send_drawing', 'create_picture', 'find_pictures', 'show_pictures', 'export', 'import_files', 'sync_now', 'save_to_drive']); // reading and showing, and what has a window of its own
 const MANY = { books: 5, pages: 20 }; // from here on it is asked about even when the person wants no questions
 // Null: go on. 'look': show it on the card at the end. 'ask': wait for the person. group: the order it belongs to, whose own work the AI may mend.
 export function need(name, a, group) {

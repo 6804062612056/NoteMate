@@ -22,7 +22,6 @@ import * as Shot from './preview.js';
 import { go, toShop } from './go.js';
 import * as Shop from './shop.js';
 import * as Summary from './summary.js';
-import * as Goods from './goods.js';
 import { papers } from './paperpick.js';
 import { NEWS } from './news.js';
 import { $, h, icon, btn, toast, menu, popover, popKey, closePop, dialog, sheet, pick, line, group } from './ui.js';
@@ -77,11 +76,11 @@ async function offerMove() {
 }
 const scene = shot => (v, t) => h('span', { class: 'scene' }, shot(v), h('b', null, t)); // a small drawing of what the choice does
 const shade = () => S.settings.theme === 'auto' ? matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light' : S.settings.theme;
-let tab = 'write', every = false, slid = null; // every: all themes are shown, not one row of them. slid: how far that row was moved
+let tab = 'write', slid = null; // slid: how far the row of themes was moved
 // The row of themes stays where it was when the page is drawn again, but the one in use is always in sight.
 function rowOfThemes(pane) { const r = pane.querySelector('.themes.row1'), on = r?.querySelector(':checked')?.parentNode; if (!r) return; r.scrollLeft = slid ?? 0; const a = on?.getBoundingClientRect(), b = r.getBoundingClientRect(); if (a && (a.left < b.left || a.right > b.right)) r.scrollLeft += a.left - b.left - (b.width - a.width) / 2; r.onscroll = () => { slid = r.scrollLeft; }; }
 function prefs(first) {
-  every = false; slid = null;
+  slid = null;
   const seg = (v, t) => h('i', { class: 'tx' }, t), pickOne = (name, list, val = S.settings[name], draw = seg) => radios(name, list, val, draw), wide = (name, hint, c) => h('div', { class: 'line tall' }, h('span', { class: 'what' }, name, hint && h('small', null, hint)), c), one = (name, hint, c) => h('div', { class: 'line' }, h('span', { class: 'what' }, name, hint && h('small', null, hint)), c);
   const parts = {
     ...(Sync.enabled ? { me: ['user', 'บัญชี', () => accountForm()] } : {}),
@@ -109,8 +108,8 @@ function lookForm(one, wide, pickOne) {
   const colour = (title, hint, field, key, now1) => h('div', { class: 'line' }, h('span', { class: 'what' }, title, hint && h('small', null, hint)), h('div', { class: 'cols' }, field === 'accent' ? SWATCH.map(c => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': 'สี ' + c, 'aria-pressed': String(now1 === c), onclick: () => apply({ [field]: c }) })) : '', h('button', { type: 'button', class: 'dot ' + (field === 'accent' ? 'pickc' : 'owncol'), style: `--c:${shown(key)}`, title: 'เลือกสีเอง', 'aria-label': 'เลือก' + title + 'เอง', 'data-colour': field, onclick: e => colorPanel(e.currentTarget, { kind: 'theme', title, value: shown(key), live: c => { clearTimeout(colour.t); colour.t = setTimeout(() => go('update_settings', { [field]: c }), 60); }, pick: c => apply({ [field]: c }) }) }), now1 ? h('button', { type: 'button', class: 'word', onclick: () => apply({ [field]: '' }) }, 'ค่าเดิม') : ''));
   const apply = a => { clearTimeout(colour.t); return go('update_settings', a).then(() => $('.sheet.prefs[open]')?.redraw()); };
   const back = h('button', { type: 'button', class: 'sec', disabled: !now.changed, onclick: () => apply({ style: now.style }) }, 'คืนค่าธีม');
-  const mine = Looks.THEMES.filter(t => Goods.has('themes', t.id) || t.id === now.style), many = mine.length > 4;
-  return [group('ธีม', h('div', { class: 'line tall' }, h('small', null, 'ใช้กับหน้าแรก หน้าตั้งค่า และหน้าโทเคน หน้ากระดาษที่เขียนไม่เปลี่ยน'), h('div', { class: many && !every ? 'themes row1' : 'themes' }, radios('style', mine.map(t => [t.id, t.name]), now.style, id => Shop.styleTile(Looks.THEMES.find(t => t.id === id)))), h('div', { class: 'duo' }, many ? h('button', { type: 'button', class: 'sec', 'aria-expanded': String(every), onclick: () => { every = !every; $('.sheet.prefs[open]')?.redraw(); } }, every ? 'ย่อเหลือแถวเดียว' : `ดูทั้งหมด (${mine.length})`) : '', toShop('themes', 'ธีมอื่นในร้านค้า')))),
+  const mine = Shop.myThemes(), many = mine.length > 4;
+  return [group('ธีม', h('div', { class: 'line tall' }, h('small', null, 'ใช้กับหน้าแรก หน้าตั้งค่า และหน้าโทเคน หน้ากระดาษที่เขียนไม่เปลี่ยน'), h('div', { class: many ? 'themes row1' : 'themes' }, radios('style', mine.map(t => [t.id, t.name]), now.style, id => Shop.styleTile(Looks.THEMES.find(t => t.id === id)))), h('div', { class: 'duo' }, many ? h('button', { type: 'button', class: 'sec', 'aria-haspopup': 'dialog', onclick: () => Shop.themes(Home.sample, shade(), () => { slid = null; $('.sheet.prefs[open]')?.redraw(); }) }, `ดูทั้งหมด (${mine.length})`) : '', toShop('themes', 'ธีมอื่นในร้านค้า')))),
     group(null, one('ความสว่าง', 'ทุกธีมมีทั้งแบบสว่างและมืด', pickOne('theme', [['auto', 'ตามเครื่อง'], ['light', 'สว่าง'], ['dark', 'มืด']]))),
     group('ปรับธีมนี้เอง', colour('สีหลัก', 'ปุ่มและสิ่งที่เลือกอยู่', 'accent', '--fill', now.accent), colour('สีแถบข้าง', 'แตะช่องสีเพื่อเลือก', 'side_color', '--shelf', now.side), colour('สีพื้นหลัง', 'แบบสว่างใช้สีที่อ่อนลง แบบมืดใช้สีที่เข้มลง', 'page_color', '--bg', now.page),
       wide('ลายพื้นหลัง', null, radios('background', Object.entries(Looks.PATTERNS), now.bg, (k, t) => h('span', { class: 'swatch' }, h('i', { 'data-bg': k }), t))),

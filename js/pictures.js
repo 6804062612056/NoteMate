@@ -1,5 +1,5 @@
 // Pictures that the AI sends in the chat: drawings it writes itself as SVG, and generated ones from an image model with the person's own key.
-import { uid } from './store.js';
+import { uid, getAsset } from './store.js';
 
 // Prices are what each service lists for one picture of about 1024 x 1024 (checked 2026-12-26). The prompt itself adds a little.
 export const MAKERS = {
@@ -7,7 +7,13 @@ export const MAKERS = {
   openai: { name: 'OpenAI', model: 'gpt-image-2.6-flare', price: '$0.025' },
 };
 const made = new Map(); // pictures of this visit, so that one can be put on a page later
-export const picture = id => made.get(id);
+export const older = new Map(); // of pictures in chats from before: their stored id → { title, credit }
+let sheet = []; // ids of the last search, in the order of their numbers
+// A picture by its id, by its number on the last sheet, or one that an older chat shows, which is fetched. Null when there is none.
+export async function find(id) {
+  id = String(id ?? '').trim().replace(/^#/, ''); const p = made.get(id) || made.get(/^\d{1,2}$/.test(id) ? sheet[id - 1] : ''); if (p || !id || /^\d+$/.test(id)) return p || null;
+  try { const b = await getAsset(id), im = await load(b), o = older.get(id), q = Object.assign(keep(b, im.naturalWidth, im.naturalHeight, o?.title), o?.credit && { credit: o.credit }); made.set(id, q); return q; } catch { return null; }
+}
 function keep(blob, w, h, title) { const p = { id: uid('pic'), blob, w, h, title: String(title || 'รูป').slice(0, 80), url: URL.createObjectURL(blob) }; made.set(p.id, p); return p; }
 // A picture the person sent in the chat, so that it can be put on a page.
 export async function attached(blob, title) { const im = await load(blob); return keep(blob, im.naturalWidth, im.naturalHeight, title).id; }
@@ -72,6 +78,6 @@ export async function search(queries, signal, most = 4) {
     if (!got.length) failed.push(err ? `${q}: could not be reached` : `${q}: nothing found`); return got.map(p => ({ ...p, q }));
   }))).flat(); if (!found.length) return { pictures: [], failed };
   const cols = Math.min(4, found.length), W = 240, H = 200, cv = document.createElement('canvas'); cv.width = cols * W; cv.height = Math.ceil(found.length / cols) * H; const c = cv.getContext('2d'); c.fillStyle = '#e9ebf0'; c.fillRect(0, 0, cv.width, cv.height); const pictures = [];
-  for (const [k, p] of found.entries()) { const kept = Object.assign(keep(p.blob, p.w, p.h, p.title), { credit: p.credit }), im = await load(p.blob), f = Math.min((W - 10) / p.w, (H - 10) / p.h), x = k % cols * W, y = Math.floor(k / cols) * H; c.drawImage(im, x + (W - p.w * f) / 2, y + (H - p.h * f) / 2, p.w * f, p.h * f); c.fillStyle = '#16181f'; c.fillRect(x + 5, y + 5, 34, 28); c.fillStyle = '#fff'; c.font = '700 20px sans-serif'; c.textAlign = 'center'; c.fillText(String(k + 1), x + 22, y + 26); pictures.push({ number: k + 1, picture_id: kept.id, for: p.q, title: kept.title, w: p.w, h: p.h }); }
-  return { pictures, failed, sheet: await new Promise(ok => cv.toBlob(ok, 'image/jpeg', .8)) };
+  for (const [k, p] of found.entries()) { const kept = Object.assign(keep(p.blob, p.w, p.h, p.title), { credit: p.credit, n: k + 1 }), im = await load(p.blob), f = Math.min((W - 10) / p.w, (H - 10) / p.h), x = k % cols * W, y = Math.floor(k / cols) * H; c.drawImage(im, x + (W - p.w * f) / 2, y + (H - p.h * f) / 2, p.w * f, p.h * f); c.fillStyle = '#16181f'; c.fillRect(x + 5, y + 5, 34, 28); c.fillStyle = '#fff'; c.font = '700 20px sans-serif'; c.textAlign = 'center'; c.fillText(String(k + 1), x + 22, y + 26); pictures.push({ number: k + 1, picture_id: kept.id, for: p.q, title: kept.title, w: p.w, h: p.h }); }
+  sheet = pictures.map(p => p.picture_id); return { pictures, failed, sheet: await new Promise(ok => cv.toBlob(ok, 'image/jpeg', .8)) };
 }

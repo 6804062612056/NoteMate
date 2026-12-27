@@ -178,10 +178,12 @@ export function match(v) {
   return (l.find(x => tail(x) === s) || l.find(x => last(x) === s || x.name.toLowerCase() === s) || l.find(x => last(x).replace(/-/g, '') === s.replace(/-|s$/g, '')) || (s.length > 2 && l.find(x => x.name.includes(s) || last(x).split('-').some(w => w.length > 2 && s.split('-').includes(w)))) || also && l.find(x => last(x) === also)) || null;
 }
 export const FONT = 'Mali, "Noto Sans Thai", cursive';
+// These reach the side of their box with their white rim, so they are drawn a little smaller: a page and a picture cut off what is outside the box.
+const SNUG = { 'stk:deco/rainbow': .95, 'stk:bio/virus': .95, 'stk:bio/microscope': .95, 'stk:bio/dna': .96, 'stk:math/compass': .96, 'stk:world/crown': .96, 'stk:science/planet': .98, 'stk:deco/cloud': .98, 'stk:math/bars': .98, 'stk:tape/tape-grid': .98 };
 // Draws a sticker into the box 0 0 w h.
 export function paint(c, id, w, h) {
   const s = ALL.get(id); c.save(); if (!s) { c.fillStyle = 'rgba(128,128,128,.18)'; c.fillRect(0, 0, w, h); return c.restore(); } // from a later version of the app
-  c.scale(w / s.w, h / s.h); c.lineJoin = c.lineCap = 'round';
+  c.scale(w / s.w, h / s.h); const k = SNUG[id]; if (k) { c.translate(s.w * (1 - k) / 2, s.h * (1 - k) / 2); c.scale(k, k); } c.lineJoin = c.lineCap = 'round';
   if (s.edge !== false) for (const [more, col] of [[8.4, '#c5cad8'], [6.8, '#ffffff']]) { c.strokeStyle = c.fillStyle = col; for (const [d, fill, , lw = 0] of s.layers) { c.lineWidth = lw + more; c.stroke(way(d)); if (fill) c.fill(way(d)); } } // the rim of something cut out, with a thin line round it
   for (const [d, fill, col, lw] of s.layers) { if (fill) { c.fillStyle = fill; c.fill(way(d)); } if (col) { c.strokeStyle = col; c.lineWidth = lw; c.stroke(way(d)); } }
   if (s.say) { const [t, x, y, size, col] = s.say; c.font = `700 ${size}px ${FONT}`; c.fillStyle = col; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, x, y); }

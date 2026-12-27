@@ -24,19 +24,26 @@ const USE = { themes: ['ใช้ธีมนี้', id => go('update_settings'
 let tab = 'stickers', redraw = null, peeking = null; // the two that are open now: the page of the store, and the window of the large picture
 const both = () => { redraw?.(); peeking?.(); };
 const load = (kind, id) => { Goods.get(kind, [id]); toast(`โหลด “${Goods.nameOf(kind, id)}” แล้ว`); both(); };
-function acts(kind, id) { // loading it, or what can be done with it when it is loaded
+function acts(kind, id, cls = 'sec') { // loading it, or what can be done with it when it is loaded
   const name = Goods.nameOf(kind, id); if (!Goods.has(kind, id)) return h('div', { class: 'do' }, h('button', { type: 'button', class: 'pri', 'aria-label': 'โหลด ' + name, onclick: () => load(kind, id) }, icon('down', 20), 'โหลด'));
-  const u = USE[kind], on = u?.[2]?.(id); return h('div', { class: 'do' }, u && !on ? h('button', { type: 'button', class: 'sec', onclick: () => Promise.resolve(u[1](id)).then(both) }, u[0]) : h('span', { class: 'got' }, icon('done', 18), on || 'มีแล้ว'), btn('trash', 'เอาออก ' + name, () => { Goods.drop(kind, [id]); both(); toast(`เอา “${name}” ออกแล้ว`, ['เลิกทำ', () => { Goods.get(kind, [id]); both(); }]); }));
+  const u = USE[kind], on = u?.[2]?.(id); return h('div', { class: 'do' }, u && !on ? h('button', { type: 'button', class: cls, onclick: () => Promise.resolve(u[1](id)).then(both) }, u[0]) : h('span', { class: 'got' }, icon('done', 18), on || 'มีแล้ว'), Goods.own(kind, id) ? '' : btn('trash', 'เอาออก ' + name, () => { Goods.drop(kind, [id]); both(); toast(`เอา “${name}” ออกแล้ว`, ['เลิกทำ', () => { Goods.get(kind, [id]); both(); }]); }));
 }
 
 // ---------- the large picture ----------
 const see = { color: 'white', land: false };
+const seg = (name, l, on, f) => h('div', { class: 'seg', role: 'group', 'aria-label': name }, l.map(([v, t, x]) => h('button', { type: 'button', 'aria-pressed': String(on === v), onclick: () => f(v) }, x, t)));
+// The window itself: the picture on a stage, and beside it what it is and what can be done with it. step(1) and step(-1): an arrow, an arrow key or a swipe.
+function frame(cls, label, step) {
+  const stage = h('div', { class: 'stage' }), side = h('div', { class: 'about' }), d = h('dialog', { class: ('peek ' + cls).trim(), 'aria-label': label }, stage, side), end = () => { peeking = null; leave(d); };
+  let from = null; stage.onpointerdown = e => { from = e.target.closest('button') ? null : [e.clientX, e.clientY]; }; stage.onpointerup = e => { if (!from) return; const x = e.clientX - from[0], y = e.clientY - from[1]; from = null; if (Math.abs(x) > 45 && Math.abs(x) > Math.abs(y) * 1.5) step(x < 0 ? 1 : -1); }; stage.onpointercancel = () => { from = null; };
+  d.addEventListener('cancel', e => { e.preventDefault(); end(); }); d.addEventListener('pointerdown', e => { if (e.target === d) end(); }); d.addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); } });
+  return { d, stage, side, end, arrows: () => [btn('back', 'ก่อนหน้า', () => step(-1), { class: 'ib prev' }), btn('next', 'ถัดไป', () => step(1), { class: 'ib nxt' })], show(draw, again = draw) { Looks.dress(d); peeking = again; document.body.append(d); d.showModal(); draw(); if (touchy()) document.activeElement?.blur(); } };
+}
+const slide = (el, n) => play(el, [{ opacity: 0, transform: `translateX(${n * 26}px)` }, { opacity: 1, transform: 'none' }], 180);
 // kind: stickers or papers. l: the ids to go through. id, i: which one first, and for a pack which sticker of it
 function peek(kind, l, id, i = 0) {
   const stk = kind === 'stickers', all = stk ? l.flatMap(p => pack(p).items.map((s, n) => [p, n])) : l.map(p => [p, 0]); let size = '', at = Math.max(0, all.findIndex(x => x[0] === id && x[1] === i));
-  const stage = h('div', { class: 'stage' }), side = h('div', { class: 'about' }), d = h('dialog', { class: 'peek', 'aria-label': 'ดูตัวอย่าง' }, stage, side), end = () => { peeking = null; leave(d); };
-  const step = n => { at = (at + n + all.length) % all.length; draw(); play(stage.querySelector('canvas'), [{ opacity: 0, transform: `translateX(${n * 26}px)` }, { opacity: 1, transform: 'none' }], 180); };
-  const seg = (name, l, on, f) => h('div', { class: 'seg', role: 'group', 'aria-label': name }, l.map(([v, t, x]) => h('button', { type: 'button', 'aria-pressed': String(on === v), onclick: () => { f(v); draw(); } }, x, t)));
+  const { d, stage, side, end, arrows, show } = frame('', 'ดูตัวอย่าง', n => { at = (at + n + all.length) % all.length; draw(); slide(stage.querySelector('canvas'), n); });
   // Drawn at the very size it is shown: a larger picture made smaller by the browser loses thin lines.
   const room = () => { const s = getComputedStyle(stage); return [stage.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), stage.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom)].map(v => Math.max(60, v)); };
   function big(p) { const [w, t] = room(), k = Math.min(w / p.w, t / p.h), cv = K.pageCanvas(p, k * Math.min(3, devicePixelRatio || 1)); cv.style.width = p.w * k + 'px'; cv.style.height = p.h * k + 'px'; return cv; }
@@ -45,13 +52,28 @@ function peek(kind, l, id, i = 0) {
   function draw() {
     const [p, n] = all[at], own = stk && pack(p).items;
     side.replaceChildren(h('header', null, h('h2', null, stk ? own[n].name : Goods.nameOf(kind, p)), btn('x', 'ปิด', end)), h('small', null, stk ? `ชุด ${pack(p).name} · ${n + 1} จาก ${own.length}` : `${groupOf(p)} · ${at + 1} จาก ${all.length}`),
-      stk ? h('div', { class: 'few' }, own.map((s, j) => h('button', { type: 'button', 'aria-label': s.name, 'aria-pressed': String(j === n), onclick: () => { at += j - n; draw(); } }, stickerPic(s)))) : seg('แนวกระดาษ', [[false, 'แนวตั้ง', icon('tall', 20)], [true, 'แนวนอน', icon('flat', 20)]], see.land, v => { see.land = v; }),
-      seg('สีกระดาษ', [['white', 'ขาว'], ['yellow', 'เหลือง'], ['dark', 'ดำ']].map(([v, t]) => [v, t, h('i', { class: 'chip', style: `--c:${K.PAPER_COLORS[v]}` })]), see.color, v => { see.color = v; }), stk ? h('small', null, 'โหลดครั้งเดียวได้ทั้งชุด') : '', acts(kind, p));
-    size = room().join(); stage.replaceChildren(stk ? sticker() : paper(), btn('back', 'ก่อนหน้า', () => step(-1), { class: 'ib prev' }), btn('next', 'ถัดไป', () => step(1), { class: 'ib nxt' }));
+      stk ? h('div', { class: 'few' }, own.map((s, j) => h('button', { type: 'button', 'aria-label': s.name, 'aria-pressed': String(j === n), onclick: () => { at += j - n; draw(); } }, stickerPic(s)))) : seg('แนวกระดาษ', [[false, 'แนวตั้ง', icon('tall', 20)], [true, 'แนวนอน', icon('flat', 20)]], see.land, v => { see.land = v; draw(); }),
+      seg('สีกระดาษ', [['white', 'ขาว'], ['yellow', 'เหลือง'], ['dark', 'ดำ']].map(([v, t]) => [v, t, h('i', { class: 'chip', style: `--c:${K.PAPER_COLORS[v]}` })]), see.color, v => { see.color = v; draw(); }), stk ? h('small', null, 'โหลดครั้งเดียวได้ทั้งชุด') : '', acts(kind, p));
+    size = room().join(); stage.replaceChildren(stk ? sticker() : paper(), ...arrows());
   }
-  let from = null; stage.onpointerdown = e => { from = e.target.closest('button') ? null : [e.clientX, e.clientY]; }; stage.onpointerup = e => { if (!from) return; const x = e.clientX - from[0], y = e.clientY - from[1]; from = null; if (Math.abs(x) > 45 && Math.abs(x) > Math.abs(y) * 1.5) step(x < 0 ? 1 : -1); }; stage.onpointercancel = () => { from = null; };
-  d.addEventListener('cancel', e => { e.preventDefault(); end(); }); d.addEventListener('pointerdown', e => { if (e.target === d) end(); }); d.addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); } });
-  Looks.dress(d); peeking = draw; document.body.append(d); d.showModal(); draw(); if (touchy()) document.activeElement?.blur(); new ResizeObserver(() => { if (d.open && size !== room().join()) draw(); }).observe(stage);
+  show(draw); new ResizeObserver(() => { if (d.open && size !== room().join()) draw(); }).observe(stage);
+}
+
+// ---------- all the themes that the person has ----------
+// Opened from the settings. A tap shows the library in that theme; nothing changes until ใช้ธีมนี้. sample(box) draws the library in small, shade is light or dark, after() runs when something was changed.
+export const myThemes = () => Looks.THEMES.filter(t => Goods.has('themes', t.id) || t.id === Looks.now().style);
+export function themes(sample, shade, after) {
+  let l = myThemes(), at = Math.max(0, l.findIndex(t => t.id === Looks.now().style)); const look = h('div', { class: 'look', inert: true, 'aria-hidden': 'true' }), few = h('div', { class: 'tiles' }), top = h('div', { class: 'said' }), foot = h('div', { class: 'foot' });
+  const { d, stage, side, end, arrows, show } = frame('pickth', 'ธีมทั้งหมด', n => { at = (at + n + l.length) % l.length; draw(); slide(look, n); });
+  function draw() {
+    const was = l[at].id, y = few.scrollTop, x = few.scrollLeft, now = Looks.now().style; l = myThemes(); const i = l.findIndex(t => t.id === was); at = i < 0 ? Math.min(at, l.length - 1) : i; const t = l[at];
+    Looks.dress(d); t.id === now ? Looks.dress(look) : Looks.dress(look, t.id); look.style.colorScheme = few.style.colorScheme = shade; // the theme in use is shown with the person's own changes
+    top.replaceChildren(h('header', null, h('h2', null, t.name), btn('x', 'ปิด', end)), h('small', null, `ธีมของฉัน · ${at + 1} จาก ${l.length}`));
+    few.replaceChildren(...l.map((o, j) => h('button', { type: 'button', 'aria-label': o.id === now ? `${o.name} ใช้อยู่` : o.name, 'aria-pressed': String(j === at), onclick: () => { at = j; draw(); } }, styleTile(o), o.id === now ? h('i', { class: 'inuse' }, icon('done', 16)) : '')));
+    foot.replaceChildren(seg('ดูแบบ', [['light', 'สว่าง'], ['dark', 'มืด']], shade, v => { shade = v; draw(); }), acts('themes', t.id, 'pri'));
+    few.scrollTop = y; few.scrollLeft = x; const a = few.children[at].getBoundingClientRect(), b = few.getBoundingClientRect(); if (a.top < b.top || a.bottom > b.bottom) few.scrollTop += a.top - b.top - (b.height - a.height) / 2; if (a.left < b.left || a.right > b.right) few.scrollLeft += a.left - b.left - (b.width - a.width) / 2;
+  }
+  side.append(top, few, foot); stage.append(look, ...arrows()); show(() => { draw(); sample(look); }, () => { draw(); after(); });
 }
 
 // ---------- the page ----------

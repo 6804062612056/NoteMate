@@ -12,6 +12,7 @@ const EVERY = { stickers: Stickers.PACKS.map(p => [p.id, p.name]), papers: Objec
 const NAMES = Object.fromEntries(Object.entries(EVERY).map(([k, l]) => [k, new Map(l)])), key = kind => 'shop_' + kind;
 export const list = kind => EVERY[kind].filter(([id]) => !WITH[kind].includes(id)), nameOf = (kind, id) => NAMES[kind].get(id);
 export const taken = kind => { const l = S.settings[key(kind)]; return Array.isArray(l) ? l.filter(id => NAMES[kind].has(id) && !WITH[kind].includes(id)) : []; };
+export const own = (kind, id) => WITH[kind].includes(id); // came with the app, so it cannot be taken out
 export const has = (kind, id) => WITH[kind].includes(id) || taken(kind).includes(id);
 // By id, or by the name on the screen
 export const find = (kind, v) => { const s = String(v ?? '').trim().toLowerCase(); return EVERY[kind].find(([id, name]) => id.toLowerCase() === s || name.toLowerCase() === s)?.[0] || null; };
