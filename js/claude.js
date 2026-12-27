@@ -402,7 +402,7 @@ export async function restore() {
   on('talk', async id => { if (talk?.id !== id || liveHere()) return; const t = await Talks.get(id).catch(() => talk); if (talk?.id !== id || liveHere()) return; if (!t) return fresh(); talk.title = t.title; talk.turns = t.turns; history = recap(); seen = null; drawTalk(); });
   addEventListener('pagehide', flushTalk); document.addEventListener('visibilitychange', () => document.hidden && flushTalk());
   on('talks', drawLink); setInterval(() => { if (!$('#claude').hidden || chats()) { drawLink(); if (!busy) Talks.look(); } }, 5000); drawLink();
-  place = here(); const old = ls('cn_talk'); if (old) { ls('cn_talk', ''); const o = lastOnes(); o[''] ||= old; ls('cn_talks', JSON.stringify(o)); } // before 13.18 there was one chat for the whole app
+  place = here(); const old = ls('cn_talk'); if (old) { ls('cn_talk', ''); const o = lastOnes(); o[''] ||= old; ls('cn_talks', JSON.stringify(o)); } // before 1.18 there was one chat for the whole app
   on('nav', moved); const id = last(); if (id && !talk) await openTalk(id, true); Talks.soon(3000);
 }
 export const usagePage = () => Usage.page(AIS, label);

@@ -71,7 +71,14 @@ export function sheet(cls, title, fill) {
 }
 export async function askText(title, value = '', label = 'ชื่อ') { const i = h('input', { id: 'ask-text', value, maxlength: '120', autocomplete: 'off' }); if (!touchy()) setTimeout(() => i.select(), 50); return await dialog(title, h('label', null, label, i), [['ยกเลิก', null], ['ตกลง', true]]) ? i.value.trim() : null; }
 export const confirmBox = (title, text, yes = 'ลบถาวร') => dialog(title, h('p', null, text), [['ยกเลิก', false], [yes, true, 'danger']]);
-export const pick = (accept, multiple) => new Promise(ok => { const i = h('input', { type: 'file', accept, multiple, style: 'display:none' }); document.body.append(i); i.onchange = () => { ok([...i.files]); i.remove(); }; i.oncancel = () => { ok([]); i.remove(); }; i.click(); });
+let choosing = false;
+export const pick = (accept, multiple) => new Promise(ok => {
+  if (choosing) return ok([]); const i = h('input', { type: 'file', accept, multiple, style: 'display:none' }); document.body.append(i); i.onchange = () => { ok([...i.files]); i.remove(); }; i.oncancel = () => { ok([]); i.remove(); };
+  const at = document.activeElement; if (!navigator.maxTouchPoints || !at?.matches('input,textarea,[contenteditable]')) return i.click();
+  // An iPad puts its menu where the finger was, then closes the keyboard; the page slides down and the menu goes away with it. So the keyboard goes first. Safari allows the click up to a second after the tap, from timers set in the tap itself.
+  const v = window.visualViewport, up = () => v && document.documentElement.clientHeight - v.height * v.scale > 40; let open = false; choosing = true; at.blur();
+  for (const ms of [350, 500, 650, 800, 900]) setTimeout(() => { if (open || ms < 900 && up()) return; open = true; choosing = false; i.click(); }, ms);
+});
 // A browser opens the list of files only after a tap, so the AI asks for one with this window.
 export const askFiles = pages => new Promise(ok => { const d = dialog(pages ? 'เพิ่มหน้าจากไฟล์' : 'นำเข้าไฟล์', h('div', { class: 'askfiles' }, h('p', null, pages ? 'เลือกรูปหรือ PDF ที่จะเพิ่มเป็นหน้าของสมุดนี้' : 'เลือก PDF รูป หรือไฟล์สำรอง'), h('input', { type: 'file', multiple: true, accept: pages ? 'image/*,application/pdf,.pdf' : 'application/pdf,image/*,.json,application/json,.notemate,application/octet-stream', 'aria-label': 'เลือกไฟล์' })), [['ยกเลิก', null], ['นำเข้า', true]]), i = [...document.querySelectorAll('.askfiles input')].at(-1); d.then(v => ok(v ? [...i.files] : [])); });
 export async function saveFile(blob, filename) {

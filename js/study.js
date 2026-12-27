@@ -1,4 +1,4 @@
-// The shelf of reusable elements. (Flashcards were taken out in 14.0; decks made before stay in the data, in sync and in backups.)
+// The shelf of reusable elements. (Flashcards were taken out in 2.0; decks made before stay in the data, in sync and in backups.)
 import { S } from './store.js';
 import * as K from './ink.js';
 import * as E from './editor.js';

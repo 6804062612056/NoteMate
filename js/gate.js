@@ -29,7 +29,7 @@ async function test() { // Google lets people sign in without ticking the Drive 
 }
 async function press(e) {
   const b = e.currentTarget; if (['noapi', 'error'].includes(shown)) { trouble = ''; return look(); }
-  b.disabled = true; try { await flush(); await Sync.signIn(shown === 'drive'); } catch (x) { said = x.message; shown = ''; look(); }
+  b.disabled = true; try { await flush(); await Sync.signIn(shown === 'drive'); setTimeout(() => { b.disabled = false; }, 3000); } catch (x) { said = x.message; shown = ''; look(); }
 }
 function look() {
   const w = why(); if (w === shown && !!w === !!box) return;
@@ -49,6 +49,7 @@ function look() {
 export function guard(message, first) {
   said = message || ''; passed = first; let wait = 0;
   addEventListener('pointerdown', () => { pens++; }, true); for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => { pens = Math.max(0, pens - 1); }, true);
+  addEventListener('pageshow', e => { if (e.persisted && box) location.reload(); }); // back from Google's page without signing in: the browser shows this page as it was left, with the button off
   addEventListener('offline', () => { clearTimeout(wait); wait = setTimeout(look, 4000); }); // a short gap does not interrupt the writing
   addEventListener('online', () => { clearTimeout(wait); look(); }); on('saving', () => { if (Sync.status.state === 'signin' || shown === 'again') look(); }); look();
 }
