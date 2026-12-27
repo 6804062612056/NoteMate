@@ -28,7 +28,11 @@ const longer = (a, b) => b.length - a.length || (b > a ? 1 : 0), fuller = (a, b)
 export function join(a = [], b = []) { const m = new Map(a.map(t => [t.id, t])); for (const t of b) m.set(t.id, m.has(t.id) ? fuller(t, m.get(t.id)) : t); return [...m.values()].sort((x, y) => x.at - y.at); }
 
 export const save = t => dropped.has(t.id) ? Promise.resolve() : change(t.id, old => old?.gone ? undefined : { ...old, id: t.id, nb: t.nb || '', title: t.title, made: t.made, at: Date.now(), turns: join(old?.turns, t.turns), n: (old?.n || 0) + 1, stub: false });
-export const list = async nb => (await all()).filter(t => !t.gone && (nb === undefined || (t.nb || '') === nb)).sort((a, b) => b.at - a.at).map(t => ({ id: t.id, title: t.title, at: t.at, waits: waits(t) }));
+export const list = async nb => (await all()).filter(t => !t.gone && (nb === undefined || (t.nb || '') === nb)).sort((a, b) => b.at - a.at).map(t => ({ id: t.id, nb: t.nb || '', title: t.title, at: t.at, waits: waits(t) }));
+// Chats whose title or words hold q: id and the words around it. A chat that is still only in Drive is known by its title.
+export async function find(q) {
+  const low = q.toLowerCase(), out = new Map(); for (const t of await all()) { if (t.gone) continue; let at = ''; for (const x of t.turns || []) { for (const s of [x.me, ...x.parts.filter(p => p.k === 'text').map(p => p.t)]) { const i = s.toLowerCase().indexOf(low); if (i >= 0) { at = (i > 24 ? '…' : '') + s.slice(Math.max(0, i - 24), i + 70).replace(/\s+/g, ' '); break; } } if (at) break; } if (at || t.title.toLowerCase().includes(low)) out.set(t.id, at); } return out;
+}
 export const waiting = async () => db ? (await all().catch(() => [])).filter(waits).length : 0;
 export async function get(id) {
   const t = await ask('readonly', s => s.get(id)); if (!t || t.gone) return null; if (!t.stub) return t;
@@ -42,7 +46,7 @@ export const destroy = () => new Promise(ok => { if (!db) return ok(); db.close(
 const str = (v, n = 1e6) => typeof v === 'string' ? v.slice(0, n) : '', num = v => Number.isFinite(v) ? v : 0;
 function check(j) {
   if (j?.app !== 'notemate-chat' || !Array.isArray(j.turns)) throw new Error('not a chat');
-  const part = p => p?.k === 'pic' ? { k: 'pic', title: str(p.title, 80), id: str(p.id, 80) } : p?.k === 'step' ? { k: 'step', n: str(p.n, 60), ok: p.ok === true } : ['text', 'note', 'soft'].includes(p?.k) ? { k: p.k, t: str(p.t) } : null;
+  const part = p => p?.k === 'pic' ? { k: 'pic', title: str(p.title, 80), id: str(p.id, 80) } : p?.k === 'step' ? { k: 'step', n: str(p.n, 60), ok: p.ok === true } : p?.k === 'open' ? { k: 'open', nb: str(p.nb, 80), page: str(p.page, 80), name: str(p.name, 120) } : ['text', 'note', 'soft'].includes(p?.k) ? { k: p.k, t: str(p.t) } : null;
   return { nb: str(j.nb, 80), title: str(j.title, 80) || 'แชต', made: num(j.made), at: num(j.at), turns: j.turns.filter(t => t && typeof t.id === 'string').map(t => ({ id: t.id, at: num(t.at), me: str(t.me), pics: (Array.isArray(t.pics) ? t.pics : []).filter(s => typeof s === 'string' && s.startsWith('data:image/')), parts: (Array.isArray(t.parts) ? t.parts : []).map(part).filter(Boolean), ...(t.done && { done: true }) })) };
 }
 

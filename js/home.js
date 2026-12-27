@@ -25,7 +25,7 @@ function drawSide() {
   const f = app.filter, all = [...S.notebooks.values()], live = all.filter(n => !n.trashed), leave = () => { query = ''; hits = null; $('#find').value = ''; };
   const to = (ic, t, kind, n) => h('button', { type: 'button', class: 'nav', 'aria-current': !query && (f.kind === kind || kind === 'all' && f.kind === 'folder') ? 'page' : null, onclick: () => { leave(); library({ kind }); } }, icon(ic, 22), h('span', null, t), n ? h('small', null, n) : null);
   const open = (ic, t, f, p) => h('button', { type: 'button', class: 'nav', onclick: f, ...p }, icon(ic, 22), h('span', null, t));
-  $('#side').replaceChildren(h('h1', null, 'NoteMate'), h('nav', { 'aria-label': 'คลังสมุด' }, to('all', ROOT, 'all', live.length), to('clock', TITLES.recent, 'recent'), to('star', TITLES.fav, 'fav', live.filter(n => n.fav).length), to('trash', TITLES.trash, 'trash', all.length - live.length)),
+  $('#side').replaceChildren(h('h1', null, 'NoteMate'), h('nav', { 'aria-label': 'คลังสมุด' }, to('all', ROOT, 'all', live.length), to('clock', TITLES.recent, 'recent'), to('star', TITLES.fav, 'fav', live.filter(n => n.fav).length), AI.hosted ? null : to('claude', 'แชตกับ AI', 'chats'), to('trash', TITLES.trash, 'trash', all.length - live.length)),
     h('div', { class: 'foot' }, open('cloud', 'เชื่อม Drive ใหม่', () => emit('linkdrive'), { id: 'redrive', hidden: Drive.status.state !== 'expired' }), AI.hosted ? null : open('chart', 'โทเคนที่ใช้ไป', () => emit('usagepage')), open('gear', 'ตั้งค่า', () => emit('prefs', Sync.enabled ? 'me' : 'ai')), h('p', { id: 'saved' }, savedText())));
 }
 
@@ -48,6 +48,7 @@ const openBook = async (id, el) => { const fly = lift(el); if (await go('open_no
 const canSort = () => !query && ['all', 'folder'].includes(app.filter.kind);
 export function draw() {
   if (whenDone(draw)) return; drawSide(); const f = app.filter; if (f.kind === 'folder' && !S.folders.has(f.id) || f.kind === 'decks') app.filter = { kind: 'all' };
+  if (f.kind === 'chats') return AI.chatPage($('#chats'));
   const at = filterOf(), folder = S.folders.get(at), look = Looks.now(), free = canSort(), up = folder && !query, sort = S.settings.sort || 'updated';
   let l = [...S.notebooks.values()].filter(n => query ? !n.trashed && n.name.toLowerCase().includes(query.toLowerCase()) : f.kind === 'trash' ? n.trashed : !n.trashed && (f.kind === 'fav' ? n.fav : f.kind === 'recent' || parentOf(n) === (at || null)));
   l = inOrder('notebooks', l, f.kind === 'recent' && !query ? 'updated' : !free && sort === 'manual' ? 'updated' : sort); const subs = free ? inOrder('folders', [...S.folders.values()].filter(x => parentOf(x) === (at || null)), sort) : [];
