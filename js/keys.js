@@ -7,11 +7,10 @@ const LAY = {
   no: [['1234567890', '1234567890'], ['+-×÷=/%().', '+-×÷=/%().'], ['<>[]{}^_|~', '<>[]{}^_|~'], ['@#&*฿$"\':;,?!', '@#&*฿$"\':;,?!']],
 };
 const FIELD = 'textarea,input:not([type=radio],[type=checkbox],[type=range],[type=color],[type=file])';
-const store = v => { try { if (v === undefined) return localStorage.cn_keys === '1'; localStorage.cn_keys = v ? '1' : '0'; } catch { return false; } };
-let on = store(), pad = null, field = null, lang = 'th', letters = 'th', shift = false, rep = 0;
-export const active = () => on;
-export function use(v, at) { // at: the field to type into
-  on = v; store(v); if (at) field = at; if (v) { if (field?.isConnected) { field.inputMode = 'none'; field.focus({ preventScroll: true }); show(); } } else { hide(); document.querySelectorAll('[inputmode=none]').forEach(e => e.removeAttribute('inputmode')); }
+try { delete localStorage.cn_keys; } catch { /* up to 14.1 the choice was kept */ }
+let on = false, pad = null, field = null, lang = 'th', letters = 'th', shift = false, rep = 0;
+function use(v, at) { // at: the field to type into
+  on = v; if (at) field = at; if (v) { if (field?.isConnected) { field.inputMode = 'none'; field.focus({ preventScroll: true }); show(); } } else { hide(); document.querySelectorAll('[inputmode=none]').forEach(e => e.removeAttribute('inputmode')); }
 }
 function hide() { clearInterval(rep); pad?.remove(); pad = null; size(0); }
 function size(n) { document.documentElement.style.setProperty('--kb', n + 'px'); scrollTo(0, 0); }

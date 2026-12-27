@@ -9,6 +9,7 @@ import * as Looks from './looks.js';
 import { go } from './go.js';
 import { papers } from './paperpick.js';
 import { sortable, beside, whenDone } from './drag.js';
+import { flip, lift, play } from './anim.js';
 import { $, h, icon, btn, toast, menu, dialog, askText, pick } from './ui.js';
 
 let query = '', hits = null;
@@ -31,13 +32,17 @@ function drawSide() {
 // ---------- covers ----------
 const lum = c => { const v = c.length < 7 ? [...c.slice(1, 4)].map(x => parseInt(x + x, 16)) : [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return (v[0] * .299 + v[1] * .587 + v[2] * .114) / 255; };
 const own = n => `--c:${n.cover.c};--t:${lum(n.cover.c) > .55 ? '#16181f' : '#fff'}`;
-const plainCover = n => h('div', { class: 'cover k-' + n.cover.k, 'data-nb': n.id, style: own(n) }, h('b', null, n.name));
-const cover = n => { const c = S.settings.covers !== 'cover' && Covers.get(n.id); return c?.url ? h('div', { class: 'cover page' + (c.land ? ' land' : ''), 'data-nb': n.id, style: own(n) }, h('img', { src: c.url, alt: '', draggable: false }), c.land ? h('b', null, n.name) : null) : plainCover(n); }; // the first page of the file; a coloured cover when that page is empty or not here yet
+// A notebook whose pages lie flat has a cover that lies flat, as wide and high as its page.
+const flat = n => { const r = Covers.get(n.id)?.r; return r > .95 ? [' land', `;--r:${Math.min(2, r).toFixed(3)}`] : ['', '']; };
+const plainCover = n => { const [c, s] = flat(n); return h('div', { class: 'cover k-' + n.cover.k + c, 'data-nb': n.id, style: own(n) + s }, h('b', null, n.name)); };
+const cover = n => { const c = S.settings.covers !== 'cover' && Covers.get(n.id); if (!c?.url) return plainCover(n); const [l, s] = flat(n); return h('div', { class: 'cover page' + l, 'data-nb': n.id, style: own(n) + s }, h('img', { src: c.url, alt: '', draggable: false })); }; // the first page of the file; a coloured cover when that page is empty or not here yet
 const ago = t => { const d = (Date.now() - t) / 6e4; return d < 1 ? 'เมื่อสักครู่' : d < 60 ? `${d | 0} นาทีก่อน` : d < 1440 ? `${d / 60 | 0} ชม.ก่อน` : new Date(t).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }); };
 
 // ---------- the shelf ----------
-// A folder with its tab, in the main colour of the style. As tall as a cover, so that everything in a row stands on one line.
-const folderPic = () => { const d = h('div', { class: 'folder', 'aria-hidden': 'true' }); d.innerHTML = '<svg viewBox="0 0 120 98"><path class="fb" d="M0 12a10 10 0 0 1 10-10h29a10 10 0 0 1 7.500 3.400l5.800 6.600a7 7 0 0 0 5.200 2.400H110a10 10 0 0 1 10 10V50H0z"/><path class="fp" d="M8 22h104v30H8z"/><path class="ff" d="M0 38a10 10 0 0 1 10-10h100a10 10 0 0 1 10 10v50a10 10 0 0 1-10 10H10A10 10 0 0 1 0 88z"/><path class="fl" d="M10 29h100"/></svg>'; return d; };
+// A folder with its tab, in the main colour of the style, nearly as tall as a cover. In a row, folders and covers of every shape stand on one line (app.css).
+const folderPic = () => { const d = h('div', { class: 'folder', 'aria-hidden': 'true' }); d.innerHTML = '<svg viewBox="0 0 120 142"><path class="fb" d="M0 12A10 10 0 0 1 10 2h30a10 10 0 0 1 7.600 3.500l6.600 7.700A8 8 0 0 0 60.300 16H110a10 10 0 0 1 10 10v60H0z"/><path class="fp" d="M9 27a4 4 0 0 1 4-4h94a4 4 0 0 1 4 4v40H9z"/><path class="ff" d="M0 47a10 10 0 0 1 10-10h100a10 10 0 0 1 10 10v85a10 10 0 0 1-10 10H10a10 10 0 0 1-10-10z"/><path class="fl" d="M10 38h100"/><path class="ft" d="M14 122h30"/></svg>'; return d; };
+const gotCover = id => { const n = S.notebooks.get(id); if (n) document.querySelectorAll(`:is(#grid,.mh) [data-nb="${id}"]`).forEach(x => { const c = cover(n); if (c.outerHTML === x.outerHTML) return; x.replaceWith(c); play(c, [{ opacity: .4 }, { opacity: 1 }], 200); }); };
+const openBook = async (id, el) => { const fly = lift(el); if (await go('open_notebook', { notebook_id: id }) && app.view === 'editor') fly($('#desk')); };
 const canSort = () => !query && ['all', 'folder'].includes(app.filter.kind);
 export function draw() {
   if (whenDone(draw)) return; drawSide(); const f = app.filter; if (f.kind === 'folder' && !S.folders.has(f.id) || f.kind === 'decks') app.filter = { kind: 'all' };
@@ -48,12 +53,22 @@ export function draw() {
   $('#out').hidden = !up; if (up) { const t = S.folders.get(parentOf(folder))?.name || ROOT; $('#out span').textContent = t; $('#out').setAttribute('aria-label', 'กลับไป ' + t); }
   $('#sort').value = sort; $('#sort').disabled = f.kind === 'recent' && !query; $('#as-list').replaceChildren(icon(look.view === 'list' ? 'pages' : 'list')); $('#as-list').title = look.view === 'list' ? 'ดูแบบปก' : 'ดูแบบรายการ'; $('#as-list').setAttribute('aria-label', $('#as-list').title);
   const when = n => `${n.pages.length} หน้า · ${ago(n.updated)}`, where = n => !free && S.folders.get(n.folder)?.name;
-  $('#grid').className = look.view; $('#grid').replaceChildren(
+  const grid = $('#grid'), back = app.closed; app.closed = null; flip(grid, () => { grid.className = look.view; grid.replaceChildren(
     ...subs.map(x => h('div', { class: 'book fold drag', 'data-id': x.id }, h('button', { type: 'button', class: 'open', 'aria-label': 'เปิดโฟลเดอร์ ' + x.name, onclick: () => library({ kind: 'folder', id: x.id }) }, folderPic()), h('div', { class: 'cap' }, h('div', null, h('span', { class: 'nm' }, x.name)), btn('more', 'ตัวเลือกของ ' + x.name, e => folderMenu(e.currentTarget, x.id))))),
-    ...l.map(n => h('div', { class: 'book' + (free ? ' drag' : ''), 'data-id': n.id }, h('button', { type: 'button', class: 'open', 'aria-label': 'เปิด ' + n.name, onclick: () => n.trashed ? toast('กู้คืนก่อนถึงจะเปิดได้') : go('open_notebook', { notebook_id: n.id }) }, cover(n)), h('div', { class: 'cap' }, h('div', null, h('span', { class: 'nm' }, n.name), h('small', null, when(n) + (where(n) ? ' · ' + where(n) : ''))), n.fav && !n.trashed ? h('i', { class: 'fav', title: 'รายการโปรด' }, icon('star', 18)) : null, btn('more', 'ตัวเลือกของ ' + n.name, e => bookMenu(e.currentTarget, n))))));
-  Covers.watch(S.settings.covers === 'cover' ? [] : document.querySelectorAll('#grid [data-nb]'), id => { const n = S.notebooks.get(id); if (n) document.querySelectorAll(`#grid [data-nb="${id}"]`).forEach(x => x.replaceWith(cover(n))); });
+    ...l.map(n => h('div', { class: 'book' + (free ? ' drag' : ''), 'data-id': n.id }, h('button', { type: 'button', class: 'open', 'aria-label': 'เปิด ' + n.name, onclick: e => n.trashed ? toast('กู้คืนก่อนถึงจะเปิดได้') : openBook(n.id, e.currentTarget.firstChild) }, cover(n)), h('div', { class: 'cap' }, h('div', null, h('span', { class: 'nm' }, n.name), h('small', null, when(n) + (where(n) ? ' · ' + where(n) : ''))), n.fav && !n.trashed ? h('i', { class: 'fav', title: 'รายการโปรด' }, icon('star', 18)) : null, btn('more', 'ตัวเลือกของ ' + n.name, e => bookMenu(e.currentTarget, n)))))); });
+  if (back) play(grid.querySelector(`[data-id="${back}"] .cover`), [{ transform: 'scale(1.35)', opacity: .2 }, { transform: 'none', opacity: 1 }], 280);
+  Covers.watch(document.querySelectorAll('#grid [data-nb]'), gotCover, S.settings.covers === 'cover');
   const none = !l.length && !subs.length, b = (t, f, c) => h('button', { type: 'button', class: c, onclick: f }, t); $('#none').hidden = !none; if (none) $('#none').replaceChildren(...(query ? [h('p', null, 'ไม่พบชื่อสมุดที่ตรงกัน')] : f.kind === 'trash' ? [h('p', null, 'ถังขยะว่าง')] : f.kind === 'fav' ? [h('p', null, 'กดปุ่มใต้สมุด แล้วเลือก “ใส่รายการโปรด”')] : folder ? [h('p', null, 'โฟลเดอร์นี้ยังว่าง สร้างสมุดที่นี่ หรือกลับออกไปแล้วลากสมุดมาวางบนโฟลเดอร์'), h('div', { class: 'row' }, b('สร้างสมุด', newBook, 'pri'))] : [h('div', { class: 'cover k-plain', style: '--c:var(--fill);--t:var(--on-fill)' }, h('b', null, 'เล่มแรก')), h('p', null, 'ยังไม่มีสมุด เริ่มเล่มแรก หรือนำเข้า PDF'), h('div', { class: 'row' }, b('สร้างสมุด', newBook, 'pri'), b('นำเข้าไฟล์', () => imp(filterOf()), 'sec'))]));
   const R = $('#results'); R.hidden = !query; if (query) R.replaceChildren(...(hits ? hits.filter(x => x.page).map(x => h('button', { type: 'button', class: 'hit', onclick: () => go('open_notebook', { notebook_id: x.notebook_id, page: x.page }) }, h('b', null, `${x.notebook} หน้า ${x.page}`), h('span', null, x.excerpt))) : [h('p', null, 'กำลังค้นในหน้า…')]));
+}
+// The library in small, for the page of settings: the person's own notebooks in the look that is chosen. Drawn again after every change, so that it is seen at once.
+const LIKE = [['ฟิสิกส์', '#2447f9', 'band'], ['ชีววิทยา', '#12a870', 'dots'], ['ประวัติศาสตร์', '#e0312f', 'arc'], ['ภาษาไทย', '#8a3ffc', 'grid'], ['คณิตศาสตร์', '#ff8a1f', 'stripes']]; // stand in for notebooks that are not there yet
+export function sample(box) {
+  const look = Looks.now(), l = inOrder('notebooks', [...S.notebooks.values()].filter(n => !n.trashed)).slice(0, 9), fold = [...S.folders.values()][0]?.name || 'โฟลเดอร์', pages = S.settings.covers !== 'cover';
+  const like = LIKE.slice(0, Math.max(0, 5 - l.length)).map(([name, c, k], i) => ({ id: 'like' + i, name, pages: [1], updated: Date.now(), like: true, cover: { c, k } })), tile = (id, pic, name, s) => h('div', { class: 'book' + (s ? '' : ' fold'), 'data-id': id }, h('div', { class: 'open' }, pic), h('div', { class: 'cap' }, h('div', null, h('span', { class: 'nm' }, name), s ? h('small', null, s) : '')));
+  const pic = n => n.like && pages ? h('div', { class: 'cover page', style: own(n) }, h('span', { class: 'likepage' }, h('b', null, n.name))) : cover(n), draw = g => { g.className = 'mg ' + look.view; g.replaceChildren(tile('fold', folderPic(), fold), ...[...l, ...like].map(n => tile(n.id, pic(n), n.name, `${n.pages.length} หน้า · ${ago(n.updated)}`))); };
+  let g = box.querySelector('.mg'); if (!g) { g = h('div'); box.replaceChildren(h('div', { class: 'mh' }, h('div', { class: 'ms' }, h('h1', null, 'NoteMate'), ['all', 'clock', 'star', 'trash'].map((k, i) => h('div', { class: 'nav', 'aria-current': i ? null : 'page' }, icon(k, 22), h('span', null, [ROOT, ...Object.values(TITLES)][i])))), h('div', { class: 'hm' }, h('header', null, h('h2', null, ROOT), h('span', { class: 'pri end' }, icon('plus', 20), 'สร้างใหม่')), g))); }
+  flip(g, () => draw(g)); Covers.want(l.map(n => n.id), gotCover);
 }
 // Dragging: onto a folder puts it in, onto the back button takes it out, between two others puts it there.
 function drags() {

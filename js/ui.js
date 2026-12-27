@@ -1,4 +1,5 @@
 // Small DOM helpers shared by every screen.
+import { moving } from './anim.js';
 export const $ = s => document.querySelector(s);
 export function h(tag, props, ...kids) {
   const e = document.createElement(tag);
@@ -34,22 +35,24 @@ let tt; export function toast(m, act) { // act: [label, function], as for taking
   t.replaceChildren(m, act ? h('button', { type: 'button', onclick: () => { t.classList.remove('on'); act[1](); } }, act[0]) : ''); t.classList.toggle('acts', !!act); t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), act ? 6000 : 2600);
 }
 let pop = null;
-export function closePop() { pop?.remove(); pop = null; }
+export function closePop() { const p = pop; pop = null; if (!p) return; if (!moving()) return p.remove(); p.classList.add('bye'); p.inert = true; setTimeout(() => p.remove(), 130); }
 export const popKey = () => pop?.key; // which button of the bar the open panel belongs to. The bar is drawn anew often, so the button itself may be another one by now
 export function popover(at, ...kids) {
   const again = pop?.at === at; closePop(); if (again) return;
   pop = h('div', { class: 'pop', role: 'dialog' }, kids); pop.at = at; pop.key = at.dataset?.p; (at.closest?.('dialog') || document.body).append(pop);
-  const r = at.getBoundingClientRect(), b = pop.getBoundingClientRect(), side = document.documentElement.dataset.bar !== 'top' && at.closest('#rail');
+  const r = at.getBoundingClientRect(), b = { width: pop.offsetWidth, height: pop.offsetHeight }, side = document.documentElement.dataset.bar !== 'top' && at.closest('#rail');
   let x = side ? (S_right() ? r.left - b.width - 10 : r.right + 10) : at.closest('#rail') ? r.left + r.width / 2 - b.width / 2 : r.right - b.width, y = side ? r.top - 10 : r.bottom + 8;
-  pop.style.left = Math.max(8, Math.min(innerWidth - b.width - 8, x)) + 'px'; pop.style.top = Math.max(8, Math.min(innerHeight - b.height - 8, y)) + 'px'; return pop;
+  pop.style.left = Math.max(8, Math.min(innerWidth - b.width - 8, x)) + 'px'; pop.style.top = Math.max(8, Math.min(innerHeight - b.height - 8, y)) + 'px'; pop.style.transformOrigin = `${r.left + r.width / 2 - parseFloat(pop.style.left)}px ${side ? '20px' : parseFloat(pop.style.top) < r.top ? '100%' : '0px'}`; return pop;
 }
 const S_right = () => document.documentElement.dataset.bar === 'right';
 document.addEventListener('pointerdown', e => { if (pop && !pop.contains(e.target) && !pop.at.contains(e.target) && !(pop.key && e.target.closest('[data-p]')?.dataset.p === pop.key) && !e.target.closest('#keys')) closePop(); }, true);
 export const menu = (at, list) => popover(at, h('div', { class: 'menu' }, list.filter(Boolean).map(([ic, t, f, bad]) => h('button', { type: 'button', class: bad ? 'bad' : '', onclick: () => { closePop(); f(); } }, icon(ic, 20), t))));
+// A window that is closed fades away (app.css) before it is taken out.
+export function leave(d) { d.close(); if (moving()) setTimeout(() => d.remove(), 240); else d.remove(); }
 export function dialog(title, body, actions) {
   return new Promise(ok => {
     const d = h('dialog', { 'aria-label': title }, h('form', { method: 'dialog', onsubmit: e => { e.preventDefault(); done(actions.at(-1)[1]); } }, h('h2', null, title), body, h('div', { class: 'acts' }, actions.map(([t, v, c], i) => h('button', { type: i === actions.length - 1 ? 'submit' : 'button', class: c || (i === actions.length - 1 ? 'pri' : 'sec'), onclick: i === actions.length - 1 ? null : () => done(v) }, t)))));
-    const done = v => { d.close(); d.remove(); ok(v); };
+    let over = false; const done = v => { if (over) return; over = true; leave(d); ok(v); };
     d.addEventListener('cancel', e => { e.preventDefault(); done(null); }); d.addEventListener('pointerdown', e => { if (e.target === d) done(null); });
     document.body.append(d); d.showModal(); if (touchy()) document.activeElement?.blur();
   });
@@ -60,13 +63,15 @@ export const group = (title, ...lines) => h('section', { class: 'group' }, title
 // A page of its own over the whole screen, as the settings are. fill gets the window and what closes it.
 export function sheet(cls, title, fill) {
   return new Promise(ok => {
-    const d = h('dialog', { class: 'sheet ' + cls, 'aria-label': title }), done = () => { closePop(); d.close(); d.remove(); ok(); };
+    const d = h('dialog', { class: 'sheet ' + cls, 'aria-label': title }), done = () => { closePop(); leave(d); ok(); };
     d.append(...[fill(d, done)].flat().filter(Boolean)); d.addEventListener('cancel', e => { if (e.target !== d) return; e.preventDefault(); pop ? closePop() : done(); }); document.body.append(d); d.showModal(); if (touchy()) document.activeElement?.blur();
   });
 }
 export async function askText(title, value = '', label = 'ชื่อ') { const i = h('input', { id: 'ask-text', value, maxlength: '120', autocomplete: 'off' }); if (!touchy()) setTimeout(() => i.select(), 50); return await dialog(title, h('label', null, label, i), [['ยกเลิก', null], ['ตกลง', true]]) ? i.value.trim() : null; }
 export const confirmBox = (title, text, yes = 'ลบถาวร') => dialog(title, h('p', null, text), [['ยกเลิก', false], [yes, true, 'danger']]);
 export const pick = (accept, multiple) => new Promise(ok => { const i = h('input', { type: 'file', accept, multiple, style: 'display:none' }); document.body.append(i); i.onchange = () => { ok([...i.files]); i.remove(); }; i.oncancel = () => { ok([]); i.remove(); }; i.click(); });
+// A browser opens the list of files only after a tap, so the AI asks for one with this window.
+export const askFiles = pages => new Promise(ok => { const d = dialog(pages ? 'เพิ่มหน้าจากไฟล์' : 'นำเข้าไฟล์', h('div', { class: 'askfiles' }, h('p', null, pages ? 'เลือกรูปหรือ PDF ที่จะเพิ่มเป็นหน้าของสมุดนี้' : 'เลือก PDF รูป หรือไฟล์สำรอง'), h('input', { type: 'file', multiple: true, accept: pages ? 'image/*,application/pdf,.pdf' : 'application/pdf,image/*,.json,application/json,.notemate,application/octet-stream', 'aria-label': 'เลือกไฟล์' })), [['ยกเลิก', null], ['นำเข้า', true]]), i = [...document.querySelectorAll('.askfiles input')].at(-1); d.then(v => ok(v ? [...i.files] : [])); });
 export async function saveFile(blob, filename) {
   if (window.claude?.use) { const d = await window.claude.use('downloads'); if (!d) throw new Error('มุมมองนี้ดาวน์โหลดไฟล์ไม่ได้'); return d.save({ filename, data: blob }); }
   const f = new File([blob], filename, { type: blob.type });

@@ -22,6 +22,8 @@ export async function ready(p, whole) { // whole: stop rather than give out a pa
   await Promise.all(p.items.map(i => i.src).filter(Boolean).map(i => loadImage(i).catch(() => 0))); await Fonts.ready(p.items); await document.fonts?.ready;
   if (p.bg) await loadImage(p.bg).catch(e => { if (whole) throw new Error('ยังเปิดไฟล์ของบางหน้าไม่ได้ เชื่อม Google Drive แล้วลองอีกครั้ง', { cause: e }); }); // last: a PDF page is not kept for long
 }
+// Part of a page as a picture, sharp enough to print. b: its place in page units.
+export async function pagePart(p, b) { await ready(p, true); const k = Math.min(2.5, 2400 / Math.max(b.w, b.h)), all = K.pageCanvas(p, k), cv = document.createElement('canvas'); cv.width = Math.round(b.w * k); cv.height = Math.round(b.h * k); cv.getContext('2d').drawImage(all, -b.x * k, -b.y * k); all.width = 0; return { blob: await toBlob(cv, 'image/jpeg', .9), w: b.w, h: b.h }; }
 export async function pageBlob(p, scale = 2, type = 'image/png', only, whole) { await ready(p, whole); return toBlob(K.pageCanvas(p, scale, only), type, .9); }
 
 // A page as the AI sees it: one pixel is one page unit, so a place read from the picture can be used as it is.

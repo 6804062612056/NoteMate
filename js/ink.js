@@ -288,14 +288,6 @@ export function hit(i, x, y, r = 6) {
   return closed && segDist(x, y, o.at(-1), o[0]) < R;
 }
 export const inLasso = (i, P) => { const o = samples(i); return o.filter(q => inPoly(q[0], q[1], P)).length > o.length * .5; };
-export const mostlyIn = (i, b) => { const o = outline(i); return o.filter(q => q[0] >= b.x && q[0] <= b.x + b.w && q[1] >= b.y && q[1] <= b.y + b.h).length > o.length * .6; };
-export function isScribble(p) { // a dense zigzag: many turns back and forth in a small space
-  let L = 0, best = 0; const b = [1e9, 1e9, -1e9, -1e9];
-  for (let i = 0; i < p.length; i += 3) { b[0] = Math.min(b[0], p[i]); b[1] = Math.min(b[1], p[i + 1]); b[2] = Math.max(b[2], p[i]); b[3] = Math.max(b[3], p[i + 1]); if (i) L += Math.hypot(p[i] - p[i - 3], p[i + 1] - p[i - 2]); }
-  const D = Math.hypot(b[2] - b[0], b[3] - b[1]); if (D < 30 || L < D * 3.5) return false;
-  for (const k of [0, 1]) { const min = (b[k + 2] - b[k]) * .4; let n = 0, dir = 0, ext = p[k]; for (let i = 3; i < p.length; i += 3) { const v = p[i + k], d = v - ext; if (dir === 0 ? Math.abs(d) > min : d * dir < -min) { n++; dir = Math.sign(d); ext = v; } else if (d * dir > 0) ext = v; } if (min > 8) best = Math.max(best, n); }
-  return best >= 6;
-}
 export function eraseAt(s, x, y, r, mk) { // cut a stroke where the eraser passes
   const R = r + s.w / 2, dense = [];
   for (let k = 0; k < s.p.length; k += 3) {

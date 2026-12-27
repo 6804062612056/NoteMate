@@ -9,6 +9,8 @@ export const MAKERS = {
 const made = new Map(); // pictures of this visit, so that one can be put on a page later
 export const picture = id => made.get(id);
 function keep(blob, w, h, title) { const p = { id: uid('pic'), blob, w, h, title: String(title || 'รูป').slice(0, 80), url: URL.createObjectURL(blob) }; made.set(p.id, p); return p; }
+// A picture the person sent in the chat, so that it can be put on a page.
+export async function attached(blob, title) { const im = await load(blob); return keep(blob, im.naturalWidth, im.naturalHeight, title).id; }
 const load = async blob => { const url = URL.createObjectURL(blob), im = new Image(); try { im.src = url; await im.decode(); return im; } finally { setTimeout(() => URL.revokeObjectURL(url), 5000); } };
 
 // The SVG is only ever loaded as an image, where scripts and outside files do not run, and what is kept is a PNG of it.

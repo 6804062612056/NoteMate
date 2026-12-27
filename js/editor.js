@@ -436,7 +436,6 @@ function up(e) {
   if (a.grab) { const t = xf; xf = null; need = true; if (t && (t.dx || t.dy || t.k || t.a)) { if (a.grab === 'move') dropSel(t); else mapSel('ปรับขนาด', i => K.transform(i, t)); } edgeAt = 0; if (side()) moved(); placeBar(); return; }
   if (a.item) {
     let it = a.item; if (it.t === 'stroke') { const f = a.f, n = it.p.length; if (!a.snapped && Math.hypot(f.rx - it.p[n - 3], f.ry - it.p[n - 2]) > .05) it = { ...it, p: [...it.p, K.two(f.rx), K.two(f.ry), it.p[n - 1]] }; if (it.p.length === 3) it.p.push(it.p[0] + .4, it.p[1] + .4, it.p[2]); } else if (still && !a.snapped) return it.t === 'tape' ? tapAt(q) : undefined;
-    if (it.t === 'stroke' && it.pen !== 'marker' && S.settings.scribble === 'on' && K.isScribble(it.p)) { const b = K.bounds(it), gone = new Set(p.items.filter(i => (i.t === 'stroke' || i.t === 'shape') && K.mostlyIn(i, b)).map(i => i.id)); if (gone.size) return tx('ขีดฆ่าเพื่อลบ', () => setItems(a.pid, p.items.filter(i => !gone.has(i.id)))); }
     tx(TOOLS[T.tool], () => setItems(a.pid, [...p.items, { ...it, id: uid('i') }]));
   } else if (a.cut) { if (a.cut.size) tx('ลบด้วยยางลบ', () => setItems(a.pid, p.items.flatMap(i => a.cut.has(i.id) ? a.extra.get(i.id) || [] : [i]))); }
   else if (a.lasso && T.tool === 'ask') { // the loop is only a gesture: nothing is written on the page
