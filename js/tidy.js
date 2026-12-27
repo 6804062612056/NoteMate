@@ -11,6 +11,16 @@ export function colour(v) {
   if (a !== read('#040506')) return null; if (a[0] === '#') return a; const m = a.match(/[\d.]+/g).map(Number); return '#' + m.map((x, i) => Math.round(i === 3 ? x * 255 : x).toString(16).padStart(2, '0')).join('');
 }
 const hsl = c => { const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255), M = Math.max(r, g, b), m = Math.min(r, g, b), d = M - m, l = (M + m) / 2; return { s: d ? d / (1 - Math.abs(2 * l - 1)) : 0, l, h: !d ? 0 : 60 * (M === r ? ((g - b) / d + 6) % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4) }; };
+// n shades of a colour, from dark to light in steps that look even (OKLab), each as strong as a screen can show it. The colour itself is one of them, and the steps on both sides go out from it.
+const lin = x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4, gam = x => x <= .0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - .055;
+const lab = c => { const [r, g, b] = [1, 3, 5].map(i => lin(parseInt(c.slice(i, i + 2), 16) / 255)), l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b), m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b), s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b); return [.2104542553 * l + .793617785 * m - .0040720468 * s, 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, .0259040371 * l + .7827717662 * m - .808675766 * s]; };
+const rgb = (L, a, b) => { const l = (L + .3963377774 * a + .2158037573 * b) ** 3, m = (L - .1055613458 * a - .0638541728 * b) ** 3, s = (L - .0894841775 * a - 1.291485548 * b) ** 3; return [4.0767416621 * l - 3.3077115913 * m + .2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - .3413193965 * s, -.0041960863 * l - .7034186147 * m + 1.707614701 * s]; };
+const paint = (l, a, b) => { let k = 1, v; do { v = rgb(l, a * k, b * k); k -= .04; } while (k > 0 && v.some(x => x < -.001 || x > 1.001)); return '#' + v.map(x => Math.round(gam(Math.min(1, Math.max(0, x))) * 255).toString(16).padStart(2, '0')).join(''); };
+export const shift = (c, by) => { const [L, a, b] = lab(c.slice(0, 7)); return paint(Math.min(.92, Math.max(.14, L + by)), a, b); }; // the same colour, darker or lighter
+export function shades(c, n, from = .32, to = .84) {
+  c = c.slice(0, 7); const [L, a, b] = lab(c), near = Math.round(Math.min(1, Math.max(0, (L - from) / (to - from))) * (n - 1)), at = i => i < near ? from + (L - from) * i / near : L + (to - L) * (i - near) / (n - 1 - near);
+  return Array.from({ length: n }, (_, i) => { return i === near ? c : paint(at(i), a, b); });
+}
 // Would a person call both by the same name? Yellow is yellow, whichever yellow it is.
 export function alike(a, b) { a = colour(a)?.slice(0, 7); b = colour(b)?.slice(0, 7); if (!a || !b) return false; if (a === b) return true; const x = hsl(a), y = hsl(b), plain = c => c.s < .15 || c.l < .12 || c.l > .97; if (plain(x) || plain(y)) return plain(x) && plain(y) && Math.abs(x.l - y.l) < .2; const d = Math.abs(x.h - y.h); return Math.min(d, 360 - d) <= 13; }
 

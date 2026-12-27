@@ -5,6 +5,8 @@ import * as E from './editor.js';
 import * as Looks from './looks.js';
 import * as Fonts from './fonts.js';
 import * as Sync from './sync.js';
+import { presets } from './colors.js';
+import * as Goods from './goods.js';
 
 export const MODES = { all: 'ถามทุกครั้ง', key: 'เรื่องสำคัญ', none: 'ไม่ต้องถาม' };
 export const mode = () => S.settings.ai_ask in MODES ? S.settings.ai_ask : 'key';
@@ -34,7 +36,7 @@ export function need(name, a, group) {
     case 'create_notebook': key = a.pages > 30; break;
     case 'undo': key = a.times > 5; break;
   }
-  return grave || m !== 'none' && key || m === 'all' && !FREE.has(name) && !(name === 'chats' && ['list', 'search', 'read'].includes(a.do)) ? 'ask' : null;
+  return grave || m !== 'none' && key || m === 'all' && !FREE.has(name) && !(name === 'chats' && ['list', 'search', 'read'].includes(a.do)) && !(name === 'store' && a.do === 'list') ? 'ask' : null;
 }
 const within = id => { const all = new Set([id]); for (let n = 0; n !== all.size;) { n = all.size; for (const x of S.folders.values()) if (all.has(x.parent)) all.add(x.id); } return [...S.notebooks.values()].filter(n => all.has(n.folder) && !n.trashed); };
 
@@ -49,17 +51,18 @@ export function limit(name, a, at) {
 
 // ---------- changes of settings, tools and colours, and how it was before ----------
 // A draft holds such a change until it is made: { settings, tools: { name: options }, pick }. The log keeps what every change replaced, on this device.
-export const draft = () => ({ settings: {}, tools: {}, pick: null }), copy = d => d ? { settings: { ...d.settings }, tools: { ...d.tools }, pick: d.pick } : draft();
-export const toolOf = (n, d) => ({ ...E.T[n], ...d?.tools[n] }), settingOf = (k, d) => d && k in d.settings ? d.settings[k] : S.settings[k];
+export const draft = () => ({ settings: {}, tools: {}, sizes: {}, pick: null }), copy = d => d ? { settings: { ...d.settings }, tools: { ...d.tools }, sizes: { ...d.sizes }, pick: d.pick } : draft();
+const shared = d => Object.assign({}, ...E.PENS.map(p => d?.tools[p]).filter(Boolean).map(({ c, w }) => ({ ...(c && { c }), ...(w && { w }) }))); // the three pens have one colour and one size
+export const toolOf = (n, d) => ({ ...E.T[n], ...d?.tools[n], ...(E.PENS.includes(n) && shared(d)) }), settingOf = (k, d) => d && k in d.settings ? d.settings[k] : S.settings[k];
 const LOG = 'cn_before', KEPT = /^(home|theme|colors_|presets_|bar$|scroll$|finger$|covers$|sort$|motion$|ai_side$)/, PENS = E.PENS; let hold = false;
 const load = () => { try { const o = JSON.parse(localStorage[LOG] || 'null'); return o && o.who === (Sync.account()?.id || '') && Array.isArray(o.log) ? o.log : []; } catch { return []; } };
 const store = log => { try { localStorage[LOG] = JSON.stringify({ who: Sync.account()?.id || '', log: log.slice(-40) }); } catch { /* storage is blocked or full */ } };
 const some = (o, ks) => Object.fromEntries(ks.map(k => [k, o[k] ?? null])), toolNow = ns => structuredClone(some(E.T, ns));
 export function apply(d, { ai = false, id = uid('lk'), label = 'ตั้งค่า' } = {}) {
-  const names = Object.keys(d.tools), ks = Object.keys(d.settings), wide = names.some(n => d.tools[n].w), touched = [...new Set([...names, ...(wide && names.some(n => PENS.includes(n)) ? PENS : [])])];
+  const names = Object.keys(d.tools), ks = Object.keys(d.settings), three = Object.keys(d.sizes), wide = three.length > 0 || names.some(n => d.tools[n].w), touched = [...new Set([...names, ...(three.includes('pen') || names.some(n => PENS.includes(n) && (d.tools[n].w || d.tools[n].c)) ? PENS : []), ...three.filter(k => k !== 'pen')])];
   const was = { settings: some(S.settings, ks), tools: toolNow(touched), ...(wide && { sizes: structuredClone(E.T.sizes) }), ...(d.pick && { pick: E.T.tool }) };
-  hold = ai; try { for (const n of names) if (n !== d.pick) E.tune(n, d.tools[n]); if (d.pick) E.setTool(d.pick, d.tools[d.pick]); if (ks.length) saveSettings(d.settings); } finally { hold = false; }
-  if (!ai || !ks.length && names.every(n => !Object.keys(d.tools[n]).length)) return null; // the person's own changes are noted below; which pen is in hand is not worth it
+  hold = ai; try { for (const k of three) E.putSizes(k, d.sizes[k]); for (const n of names) if (n !== d.pick) E.tune(n, d.tools[n]); if (d.pick) E.setTool(d.pick, d.tools[d.pick]); if (ks.length) saveSettings(d.settings); } finally { hold = false; }
+  if (!ai || !ks.length && !three.length && names.every(n => !Object.keys(d.tools[n]).length)) return null; // the person's own changes are noted below; which pen is in hand is not worth it
   const now = { settings: some(S.settings, ks), tools: toolNow(touched), ...(wide && { sizes: structuredClone(E.T.sizes) }), ...(d.pick && { pick: d.pick }) };
   const log = load(), old = log.at(-1)?.id === id && log.at(-1); // several changes of one order are one entry
   if (old) { old.was = { ...old.was, ...was, settings: { ...was.settings, ...old.was.settings }, tools: { ...was.tools, ...old.was.tools }, sizes: old.was.sizes || was.sizes, pick: old.was.pick || was.pick }; old.now = { ...old.now, ...now, settings: { ...old.now.settings, ...now.settings }, tools: { ...old.now.tools, ...now.tools } }; } else log.push({ id, at: Date.now(), ai, label, was, now });
@@ -87,7 +90,7 @@ export function putBack({ id, times = 1, only } = {}) {
   const log = load(), open = log.filter(e => !e.back), l = id ? open.filter(e => e.id === id) : (open.some(e => e.ai && !e.again) ? open.filter(e => e.ai && !e.again) : open.filter(e => !e.again)).slice(-times).reverse(); if (!l.length) throw new Error('Nothing is remembered from before' + (id ? ' under that id; see get_settings' : ''));
   const ks = [...new Set(l.flatMap(e => Object.keys(e.was.settings)))], ts = [...new Set(l.flatMap(e => Object.keys(e.was.tools)))], was = { settings: some(S.settings, ks), tools: toolNow(ts), sizes: structuredClone(E.T.sizes) };
   let n = 0; for (const e of l) { n += restore(e, { force: true, only }); if (!only) e.back = true; } if (n) log.push({ id: uid('lk'), at: Date.now(), ai: true, again: true, label: 'คืนค่าเดิม', was, now: { settings: some(S.settings, ks), tools: toolNow(ts), sizes: structuredClone(E.T.sizes) } }); store(log);
-  return { put_back: n, settings: some(S.settings, ks.filter(k => !/^presets_/.test(k))), tools: Object.fromEntries(ts.map(t => [t, { color: E.T[t].c, width: E.T[t].w }])) };
+  return { put_back: n, settings: some(S.settings, ks), tools: Object.fromEntries(ts.map(t => [t, { color: E.T[t].c, width: E.T[t].w }])) };
 }
 
 // ---------- in words, for the card ----------
@@ -95,19 +98,21 @@ const cut = (s, n = 90) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); re
 const bookOf = id => [...S.notebooks.values()].find(n => n.pages.includes(id)), book = id => `“${cut(S.notebooks.get(id)?.name || 'สมุด', 50)}”`;
 export const pagesIn = ids => { const by = new Map(); for (const i of ids) { const n = bookOf(i); if (n) by.set(n, [...by.get(n) || [], n.pages.indexOf(i) + 1]); } return [...by].map(([n, l]) => `หน้า ${names(l.sort((a, b) => a - b), String, 12)} ของ “${cut(n.name, 50)}”`).join(' และ ') || 'หน้า'; };
 const SHOW = { light: 'สว่าง', dark: 'มืด', auto: 'อัตโนมัติ', draw: 'เขียน', scroll: 'เลื่อนหน้า', top: 'บน', left: 'ซ้าย', right: 'ขวา', center: 'กลาง', vertical: 'ขึ้นลง', horizontal: 'ซ้ายขวา', on: 'เปิด', off: 'ปิด', true: 'เปิด', false: 'ปิด', updated: 'แก้ล่าสุด', created: 'สร้างล่าสุด', name: 'ชื่อ', manual: 'จัดเอง', page: 'หน้าแรกของไฟล์', cover: 'ปกสี', grid: 'ปก', list: 'รายการ', stroke: 'ทั้งเส้น', part: 'เฉพาะส่วน', rect: 'สี่เหลี่ยม', ellipse: 'วงรี', triangle: 'สามเหลี่ยม', line: 'เส้นตรง', arrow: 'ลูกศร' }, show = v => SHOW[v] ?? (typeof v === 'number' ? String(Math.round(v * 10) / 10) : String(v ?? 'ไม่มี'));
-const SET = { theme: 'ความสว่าง', finger: 'นิ้วบนหน้ากระดาษ', bar: 'แถบเครื่องมือ', scroll: 'ทิศการเลื่อนหน้า', ai_side: 'แผง AI', ai_width: 'ความกว้างแผง AI', motion: 'แอนิเมชัน', sort: 'ลำดับในคลัง', covers: 'ปกสมุด' }, HOME = { accent: 'สีหลัก', side: 'สีแถบข้าง', page: 'สีพื้นหลัง', bg: 'ลายพื้นหลัง', font: 'ฟอนต์', round: 'ความมน', card: 'ขนาดปก', view: 'แสดงสมุดเป็น' }, KINDS = { pen: 'ชุดสีปากกา', marker: 'ชุดสีไฮไลต์', tape: 'ชุดสีเทป' };
+const SET = { theme: 'ความสว่าง', finger: 'นิ้วบนหน้ากระดาษ', bar: 'แถบเครื่องมือ', scroll: 'ทิศการเลื่อนหน้า', ai_side: 'แผง AI', ai_width: 'ความกว้างแผง AI', motion: 'แอนิเมชัน', sort: 'ลำดับในคลัง', covers: 'ปกสมุด' }, HOME = { accent: 'สีหลัก', side: 'สีแถบข้าง', page: 'สีพื้นหลัง', bg: 'ลายพื้นหลัง', font: 'ฟอนต์', round: 'ความมน', card: 'ขนาดปก', view: 'แสดงสมุดเป็น' }, KINDS = { pen: 'ปากกา', marker: 'ไฮไลต์', tape: 'เทป', theme: 'ธีม' };
 const style = h => Looks.THEMES.find(t => t.id === h?.theme) || Looks.THEMES[0], homeSays = (k, v, h) => { v ??= { bg: style(h).bg, font: style(h).font, round: style(h).round, card: 'm', view: 'grid' }[k]; return (k === 'bg' ? Looks.PATTERNS : k === 'round' ? Looks.CORNERS : k === 'card' ? Looks.CARDS : SHOW)[v] || v || 'ตามธีม'; };
 // Rows of a card for a draft: { what, was, now }, each a word or a list of colours. Only what really changes.
 export function rows(d) {
-  const out = [], add = (what, was, now) => { if (!Sync.same(was, now)) out.push({ what, was, now }); };
+  const out = [], add = (what, was, now, sub) => { if (!Sync.same(was, now)) out.push({ what, was, now, ...(sub && { sub }) }); };
   for (const [k, v] of Object.entries(d.settings)) {
-    const old = S.settings[k]; if (k.startsWith('colors_')) { const kind = k.slice(7), before = E.colorsOf(kind); add(KINDS[kind], before, Array.isArray(v) && v.length ? v : { pen: E.COLORS.slice(0, 5), marker: E.MARKS, tape: E.TAPES }[kind]); }
+    const old = S.settings[k]; if (k.startsWith('colors_')) { const kind = k.slice(7), before = E.colorsOf(kind); add('แถบสี' + KINDS[kind], before, Array.isArray(v) && v.length ? v : { pen: E.COLORS.slice(0, 5), marker: E.MARKS, tape: E.TAPES }[kind], 'จุดสีบนแถบเครื่องมือ ข้างความหนาเส้น'); }
+    else if (k.startsWith('presets_')) { const kind = k.slice(8); add('ชุดสี' + KINDS[kind], presets(kind), presets(kind, v), 'สีในหน้าต่างที่เปิดเมื่อแตะสีที่ใช้อยู่'); }
     else if (k === 'home') { const a = old || {}, b = v || {}, x = style(a), y = style(b); if (x !== y) out.push({ what: 'ธีม', was: x.name, now: y.name, wasColors: [x.l[1], x.l[4], x.l[0]], nowColors: [y.l[1], y.l[4], y.l[0]] }); for (const f of Object.keys(HOME)) if (['accent', 'side', 'page'].includes(f)) { if ((a[f] || '') !== (b[f] || '') && (x === y || b[f])) add(HOME[f], a[f] ? [a[f]] : 'ตามธีม', b[f] ? [b[f]] : 'ตามธีม'); } else if (x === y || b[f]) add(HOME[f], homeSays(f, a[f], a), homeSays(f, b[f], b)); }
     else if (SET[k]) add(SET[k], show(old), show(v));
   }
-  for (const [t, o] of Object.entries(d.tools)) { const cur = E.T[t], name = E.TOOLS[t]; for (const [f, v] of Object.entries(o)) if (f === 'c') add('สี' + name, [cur.c], [v]); else if (f === 'w') add(`ขนาด${PENS.includes(t) ? 'ปากกา' : name}`, show(cur.w), show(v)); else if (f === 'fill') add('สีพื้นของรูปทรง', cur.fill ? [cur.fill] : 'ไม่มี', v ? [v] : 'ไม่มี'); else if (f === 'font') add('ฟอนต์ข้อความ', Fonts.label(cur.font), Fonts.label(v)); else add({ k: 'รูปทรง', mode: 'ยางลบ', b: 'ตัวหนา', u: 'ขีดเส้นใต้', dash: 'เส้นประ', align: 'จัดข้อความ', auto: 'วงแล้วส่งเลย' }[f] || name, show(cur[f] ?? false), show(v)); }
+  for (const [k, l] of Object.entries(d.sizes)) add(`ความหนา 3 ขนาดของ${k === 'pen' ? 'ปากกา' : E.TOOLS[k]}`, E.T.sizes[k].l.map(show).join(', '), l.map(show).join(', '));
+  for (const [t, o] of Object.entries(d.tools)) { const cur = E.T[t], name = E.TOOLS[t]; for (const [f, v] of Object.entries(o)) if (f === 'c') add('สี' + (PENS.includes(t) ? 'ปากกา' : name), [cur.c], [v]); else if (f === 'w') add(`ขนาด${PENS.includes(t) ? 'ปากกา' : name}`, show(cur.w), show(v)); else if (f === 'fill') add('สีพื้นของรูปทรง', cur.fill ? [cur.fill] : 'ไม่มี', v ? [v] : 'ไม่มี'); else if (f === 'font') add('ฟอนต์ข้อความ', Fonts.label(cur.font), Fonts.label(v)); else add({ k: 'รูปทรง', mode: 'ยางลบ', b: 'ตัวหนา', u: 'ขีดเส้นใต้', dash: 'เส้นประ', align: 'จัดข้อความ', auto: 'วงแล้วส่งเลย' }[f] || name, show(cur[f] ?? false), show(v)); }
   if (d.pick && d.pick !== E.T.tool) out.push({ what: 'หยิบเครื่องมือ', was: E.TOOLS[E.T.tool], now: E.TOOLS[d.pick] });
-  const seen = new Set(); return out.filter(r => { const k = JSON.stringify(r); return !seen.has(k) && seen.add(k); }); // the three pens share one size
+  const seen = new Set(); return out.filter(r => { const k = JSON.stringify(r); return !seen.has(k) && seen.add(k); }); // the three pens share one size and one colour
 }
 const ITEMS = { stroke: 'เส้นลายมือ', marker: 'ไฮไลต์', text: 'ข้อความ', note: 'ข้อความ', img: 'รูป', shape: 'รูปทรง', tape: 'เทป' };
 export const tally = l => { const m = new Map(); for (const i of l) { const k = ITEMS[i.pen === 'marker' ? 'marker' : i.t] || 'อื่น ๆ'; m.set(k, (m.get(k) || 0) + 1); } return [...m].map(([k, n]) => `${k} ${n}`).join(', '); };
@@ -124,9 +129,10 @@ export async function describe(name, a, label, n) {
     case 'replace_text': return { t: `แทนที่คำ ${n?.n ?? 0} แห่ง ใน ${n?.pages ?? 0} หน้า`, was: cut(a.find, 40), now: a.replace ? cut(a.replace, 40) : 'เอาออก' };
     case 'update_items': { const u = a.updates.filter(u => u.text != null), i = p?.items.find(i => i.id === u[0]?.id); return { t: u.length > 1 ? `แก้ข้อความ ${u.length} กล่อง` : u.length ? 'แก้ข้อความบนหน้า' : `แก้ของบนหน้า ${a.updates.length} ชิ้น`, ...(u.length ? { was: cut(i?.text, 60), now: cut(u[0].text, 60) } : { sub: pagesIn(ids) }) }; }
     case 'update_many': return { t: `แก้สมุดและโฟลเดอร์ ${a.changes.length} รายการ`, sub: names(a.changes, c => { const o = S.notebooks.get(c.id) || S.folders.get(c.id), f = c.folder_id != null ? ` → ${S.folders.get(c.folder_id)?.name || 'นอกโฟลเดอร์'}` : ''; return `${cut(o?.name, 28)}${c.name ? ` → ${cut(c.name, 28)}` : ''}${f}`; }) };
-    case 'delete_element': return { bad: true, t: `ลบชิ้นส่วน “${cut(S.elems.get(a.element_id)?.name, 40)}”` };
+    case 'delete_element': return { bad: true, t: `ลบสติกเกอร์ “${cut(S.elems.get(a.element_id)?.name, 40)}”` };
     case 'chats': return a.do === 'delete' ? { bad: true, t: 'ลบแชต', sub: `“${cut(n?.title, 60)}” จะหายจากทุกเครื่อง` } : { t: { copy: 'ส่งสำเนาแชต', move: 'ย้ายแชต', rename: 'เปลี่ยนชื่อแชต', new: 'เริ่มแชตใหม่', open: 'เปิดแชต' }[a.do] || label, sub: [n?.title && `“${cut(n.title, 50)}”`, a.to_notebook_id && 'ไป ' + book(a.to_notebook_id), a.title && 'เป็น ' + cut(a.title, 50)].filter(Boolean).join(' ') };
     case 'set_ai': return { t: 'ตั้งค่า AI', sub: [a.service && 'บริการ ' + a.service, a.model && 'โมเดล ' + a.model, a.pictures && 'สร้างรูปด้วย ' + a.pictures, a.ask_before_pictures === false && 'สร้างรูปโดยไม่ถามราคาก่อน', a.ask_before_pictures && 'ถามราคาก่อนสร้างรูป'].filter(Boolean).join(' · ') };
+    case 'store': return { t: `${a.do === 'remove' ? 'เอาออกจากที่โหลดไว้' : 'โหลดจากร้านค้า'} ${a.ids?.length || 0} อย่าง`, sub: names(a.ids || [], v => Goods.nameOf(a.kind, Goods.find(a.kind, v)) || v) };
     case 'undo': return { t: `ย้อนกลับ ${a.times} ขั้น` };
   }
   return { t: label, sub: [a.name || a.new_notebook || a.title, a.text && cut(a.text), a.count && `${a.count} หน้า`, a.pages && !Array.isArray(a.pages) && `${a.pages} หน้า`, ids.length ? pagesIn(ids) : a.notebook_id && book(a.notebook_id)].filter(v => v && typeof v === 'string').map(v => cut(v)).join(' · ') };

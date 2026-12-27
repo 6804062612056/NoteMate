@@ -3,6 +3,7 @@ import { getStrokeOutlinePoints } from '../vendor/freehand.js';
 import { image, failed } from './store.js';
 import * as Fonts from './fonts.js';
 import * as Papers from './papers.js';
+import * as Stickers from './stickers.js';
 
 export const PAPERS = Papers.PAPERS;
 export const PAPER_COLORS = { white: '#ffffff', yellow: '#fff6cc', dark: '#22242b' };
@@ -205,7 +206,8 @@ export function drawItem(c, i, dark) {
   } else {
     const L = i.t === 'img' ? null : layout(i), h = L ? L.h : i.h;
     c.translate(i.x + i.w / 2, i.y + h / 2); c.rotate(i.rot || 0); c.translate(-i.w / 2, -h / 2);
-    if (i.t === 'img') { const im = image(i.src); const q = i.crop, W = im?.naturalWidth || im?.width, H = im?.naturalHeight || im?.height; if (im) q ? c.drawImage(im, q.x * W, q.y * H, q.w * W, q.h * H, 0, 0, i.w, h) : c.drawImage(im, 0, 0, i.w, h); else { c.fillStyle = 'rgba(128,128,128,.18)'; c.fillRect(0, 0, i.w, h); } }
+    if (i.t === 'img' && Stickers.isSticker(i.src)) { const q = i.crop || { x: 0, y: 0, w: 1, h: 1 }, W = i.w / q.w, H = h / q.h; c.beginPath(); c.rect(0, 0, i.w, h); c.clip(); c.translate(-q.x * W, -q.y * H); Stickers.paint(c, i.src, W, H); }
+    else if (i.t === 'img') { const im = image(i.src); const q = i.crop, W = im?.naturalWidth || im?.width, H = im?.naturalHeight || im?.height; if (im) q ? c.drawImage(im, q.x * W, q.y * H, q.w * W, q.h * H, 0, 0, i.w, h) : c.drawImage(im, 0, 0, i.w, h); else { c.fillStyle = 'rgba(128,128,128,.18)'; c.fillRect(0, 0, i.w, h); } }
     else {
       if (i.t === 'note') { c.fillStyle = 'rgba(0,0,0,.13)'; c.fillRect(3, 5, i.w, h); c.fillStyle = i.bg || '#ffe066'; c.fillRect(0, 0, i.w, h); }
       c.font = fontOf(i); c.fillStyle = i.c; c.textBaseline = 'alphabetic'; c.textAlign = i.align || 'left';

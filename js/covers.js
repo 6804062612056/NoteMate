@@ -4,6 +4,7 @@ import * as K from './ink.js';
 import * as Fonts from './fonts.js';
 import * as Drive from './drive.js';
 import { isPdf, fileOf } from './pdfs.js';
+import { isSticker } from './stickers.js';
 
 let db = null, name = '', io = null, busy = false, on = false;
 const have = new Map(), queue = [], bad = new Map(); // notebook id -> { key, url, land, r, of }; url is null when the first page is empty; r: width by height of the page called of
@@ -36,7 +37,7 @@ async function next(show) {
   for (let id; (id = queue.shift());) { const n = S.notebooks.get(id); if (!n || fresh(n)) continue; try { if (await make(n)) show(id); else bad.set(id, Date.now()); } catch (e) { console.warn('cover', e); bad.set(id, Date.now()); } }
   busy = false;
 }
-const here = async src => Drive.ready() || await hasAsset(src); // a file that cannot be fetched now must not make the app ask for Drive
+const here = async src => isSticker(src) || Drive.ready() || await hasAsset(src); // a file that cannot be fetched now must not make the app ask for Drive
 async function make(n) {
   const key = keyOf(n); await ensure(n.id); const p = S.pages.get(n.pages[0]); if (!p) return false;
   const land = p.w > p.h, r = p.w / p.h; if (shapes) { const c = have.get(n.id); have.set(n.id, { key: '', url: null, ...c, land, r, of: p.id }); return true; }

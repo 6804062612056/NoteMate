@@ -5,9 +5,9 @@ export const sizeName = p => Object.keys(SIZES).find(k => { const [, w, h] = SIZ
 
 export const GROUPS = [
   ['พื้นฐาน', { blank: 'เปล่า', ruled: 'เส้นบรรทัด', narrow: 'บรรทัดแคบ', wide: 'บรรทัดกว้าง', grid: 'ตาราง', smallgrid: 'ตารางเล็ก', dots: 'จุด' }],
-  ['เรียน', { cornell: 'คอร์เนลล์', lecture: 'โน้ตเลกเชอร์', axes: 'กราฟมีแกน', isometric: 'ไอโซเมตริก', copybook: 'คัดลายมือ', mindmap: 'แผนผังความคิด', timetable: 'ตารางเรียน' }],
-  ['วางแผน', { todo: 'เช็กลิสต์', daily: 'แพลนรายวัน', week: 'แพลนรายสัปดาห์', month: 'ปฏิทินเดือน', habit: 'ติดตามนิสัย', meeting: 'บันทึกประชุม' }],
-  ['อื่น ๆ', { music: 'บรรทัดห้าเส้น', storyboard: 'สตอรี่บอร์ด' }],
+  ['เรียน', { cornell: 'คอร์เนลล์', lecture: 'โน้ตเลกเชอร์', axes: 'กราฟมีแกน', isometric: 'ไอโซเมตริก', copybook: 'คัดลายมือ', mindmap: 'แผนผังความคิด', timetable: 'ตารางเรียน', vocab: 'สมุดศัพท์', lab: 'บันทึกการทดลอง', polar: 'กราฟเชิงขั้ว', hexagon: 'หกเหลี่ยม' }],
+  ['วางแผน', { todo: 'เช็กลิสต์', daily: 'แพลนรายวัน', week: 'แพลนรายสัปดาห์', month: 'ปฏิทินเดือน', habit: 'ติดตามนิสัย', meeting: 'บันทึกประชุม', money: 'รายรับรายจ่าย' }],
+  ['อื่น ๆ', { music: 'บรรทัดห้าเส้น', guitar: 'แท็บกีตาร์', storyboard: 'สตอรี่บอร์ด' }],
 ];
 export const PAPERS = Object.assign({}, ...GROUPS.map(g => g[1]));
 
@@ -68,6 +68,21 @@ export function draw(c, { w, h }, k, { dark, font, pic, sheet }) {
       const x = w * .62, a = 200, b = h * .62; say('เรื่อง', m, 80); say('วันที่', x, 80); say('ผู้เข้าร่วม', m, 130); ink(strong, () => { H(160, m, R); H(b, m, R); }, pic ? 6 : 2); say('บันทึก', m, a + 10); say('สิ่งที่ต้องทำ', m, b + 40); say('ผู้รับผิดชอบ', x, b + 40);
       ink(line, () => { rows(a + 60, 40, b - 20, m, R); for (let y = b + 100; y < B; y += 54) { box(m, y - 30, 24, 24); H(y, m + 44, x - 24); H(y, x, R); } });
     },
+    vocab: () => {
+      const top = 150, x = [m, m + (R - m) * .26, m + (R - m) * .44, m + (R - m) * .7]; say('คำศัพท์เรื่อง', m, 90, { s: 26 }); ink(strong, () => { H(100, m + 165, R); H(top + 50, m, R); }, pic ? 6 : 2); ['คำศัพท์', 'คำอ่าน', 'ความหมาย', 'ตัวอย่างประโยค'].forEach((t, i) => say(t, x[i] + 10, top + 34));
+      const n = Math.floor((B - top - 50) / 52), end = top + 50 + n * 52; ink(line, () => { for (let i = 1; i <= n; i++) H(top + 50 + i * 52, m, R); for (const v of x.slice(1)) V(v, top, end); box(m, top, R - m, end - top); });
+    },
+    lab: () => {
+      const y = h * .56, r = (B - y - 170) / 5, c1 = (R - m) / 5; say('การทดลองเรื่อง', m, 84, { s: 24 }); say('วันที่', R - 250, 84, { s: 24 }); say('จุดประสงค์', m, 150); say('อุปกรณ์และวิธีทำ', m, 290); say('ผลการทดลอง', m, y - 14); say('สรุปผล', m, B - 112);
+      ink(strong, () => { H(94, m + 175, R - 270); H(94, R - 190, R); }); ink(line, () => { rows(190, 40, 260, m, R); rows(330, 40, y - 50, m, R); box(m, y, R - m, r * 5); for (let i = 1; i < 5; i++) { H(y + i * r, m, R); V(m + i * c1, y, y + r * 5); } rows(B - 72, 36, B + 1, m, R); });
+    },
+    polar: () => { const X = w / 2, Y = h / 2, most = Math.floor((Math.min(w, h) / 2 - 40) / 40) * 40; ink(line, () => { for (let r = 40; r <= most; r += 40) { c.moveTo(X + r, Y); c.arc(X, Y, r, 0, Math.PI * 2); } for (let a = 0; a < 360; a += 15) if (a % 90) { const t = a * Math.PI / 180, i = a % 30 ? 80 : 0; c.moveTo(X + i * Math.cos(t), Y + i * Math.sin(t)); c.lineTo(X + most * Math.cos(t), Y + most * Math.sin(t)); } }, pic ? 4 : 1.2); ink(strong, () => { H(Y, X - most, X + most); V(X, Y - most, Y + most); }, pic ? 7 : 2); for (let a = 0; a < 360; a += 30) { const t = a * Math.PI / 180; say(a + '°', X + (most + 24) * Math.cos(t), Y - (most + 22) * Math.sin(t) + 6, { a: 'center', s: 16 }); } },
+    hexagon: () => ink(line, () => { const s = 26, dx = s * Math.sqrt(3), dy = s * 1.5; for (let r = -1, y = 0; y < h + s; r++, y = r * dy) for (let x = r % 2 ? dx / 2 : 0; x < w + dx; x += dx) { c.moveTo(x - dx / 2, y + s / 2); c.lineTo(x - dx / 2, y - s / 2); c.lineTo(x, y - s); c.lineTo(x + dx / 2, y - s / 2); } }, pic ? 3 : 1),
+    money: () => {
+      const top = 180, W = R - m, x = [m, m + W * .14, m + W * .5, m + W * .66, m + W * .82], n = Math.floor((B - top - 110) / 46), end = top + 50 + n * 46; say('รายรับรายจ่าย', m, 90, { s: 34 }); say('เดือน', R - 300, 90, { s: 22 }); ink(strong, () => { H(98, R - 240, R); H(top + 50, m, R); }, pic ? 6 : 2);
+      ['วันที่', 'รายการ', 'รับ', 'จ่าย', 'คงเหลือ'].forEach((t, i) => say(t, x[i] + 10, top + 34)); ink(line, () => { box(m, top, W, end - top); for (let i = 1; i < n; i++) H(top + 50 + i * 46, m, R); for (const v of x.slice(1)) V(v, top, end); }); say('รวม', x[1] + 10, end + 40); ink(strong, () => H(end + 50, x[2], R));
+    },
+    guitar: () => { for (let y = 130; y + 90 < h - 40; y += 160) { ink(line, () => { for (let i = 0; i < 6; i++) H(y + i * 18, m, R); for (let i = 0; i <= 4; i++) V(m + (R - m) * i / 4, y, y + 90); }); ['T', 'A', 'B'].forEach((t, i) => say(t, m + 12, y + 30 + i * 26, { s: 24 })); } },
     music: () => ink(line, () => { for (let y = 120; y < h - 90; y += 130) for (let n = 0; n < 5; n++) H(y + n * 13, 50, w - 50); }),
     storyboard: () => { const cols = w > h ? 3 : 2, rs = w > h ? 2 : 3, gw = (R - m - 30 * (cols - 1)) / cols, gh = (B - 90 - 30 * (rs - 1)) / rs, f = Math.min(gw * .5625, gh - 100); for (let r = 0; r < rs; r++) for (let q = 0; q < cols; q++) { const x = m + q * (gw + 30), y = 90 + r * (gh + 30); ink(strong, () => box(x, y, gw, f), pic ? 6 : 2); ink(line, () => rows(y + f + 40, 36, y + gh + 1, x, x + gw)); } },
   };

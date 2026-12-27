@@ -16,14 +16,15 @@ const FIRST = { Anuphan: 'sans', Mali: 'hand', 'Noto Serif Thai': 'serif' }, kno
 export const keyOf = v => { if (BASE[v]) return v; const n = low.get(String(v ?? '').trim().toLowerCase()); return n ? FIRST[n] || n : null; };
 export const label = k => ({ sans: 'Anuphan', hand: 'Mali', serif: 'Noto Serif Thai', mono: 'โค้ดของเครื่อง' })[k] || (known.has(k) ? k : 'Anuphan');
 
-const asked = new Map(); // font -> promise that it has arrived
+const asked = new Map(), here = new Set(); // asked: font -> promise that it has arrived
 export function use(name) {
   if (!known.has(name)) return Promise.resolve(); if (asked.has(name)) return asked.get(name);
   const load = () => Promise.all([400, 700].map(w => document.fonts.load(`${w} 24px "${name}"`, 'กa'))); let p;
   if (FIRST[name]) p = load(); // these come with the page
   else p = new Promise((ok, no) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = `https://fonts.googleapis.com/css2?family=${name.replace(/ /g, '+')}:wght@400;700&display=swap`; l.onload = ok; l.onerror = () => { l.remove(); no(new Error('font ' + name)); }; document.head.append(l); }).then(load);
-  p = p.catch(e => { console.warn('font not loaded', name, e); setTimeout(() => asked.delete(name), 20000); }); asked.set(name, p); return p; // offline: asked for again later
+  p = p.then(() => { here.add(name); }).catch(e => { console.warn('font not loaded', name, e); setTimeout(() => asked.delete(name), 20000); }); asked.set(name, p); return p; // offline: asked for again later
 }
+export const fetched = name => use(name).then(() => here.has(name)); // did it really arrive
 // The CSS value for an item's font. Asking for it also fetches it; the page is drawn again when it arrives.
 export function css(k) { if (BASE[k]) return BASE[k]; if (!known.has(k)) return BASE.sans; use(k); return `"${k}", ${BASE.sans}`; }
 export const ready = items => Promise.all([...new Set(items.map(i => i.font).filter(f => known.has(f)))].map(use));

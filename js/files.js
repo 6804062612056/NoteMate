@@ -3,6 +3,7 @@ import { S, putAsset, getAsset, hasAsset, putAudio, getAudio, loadImage, ensure,
 import * as K from './ink.js';
 import * as Fonts from './fonts.js';
 import { isPdf, fileOf, openPdf, sizeOf } from './pdfs.js';
+import { isSticker } from './stickers.js';
 const toBlob = (cv, t = 'image/jpeg', q = .85) => new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error('สร้างรูปไม่ได้')), t, q));
 
 // The PDF itself is stored, whole and unchanged. A page only says which page of the file lies behind it.
@@ -52,21 +53,22 @@ export async function exportPdf(pages, onProgress) {
 
 const b64 = b => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); });
 const unb64 = s => { const k = s.indexOf(','), m = s.slice(0, k), d = s.slice(k + 1), a = atob(d), u = new Uint8Array(a.length); for (let i = 0; i < a.length; i++) u[i] = a.charCodeAt(i); return new Blob([u], { type: m.slice(5).replace(/;base64$/, '') }); };
-// Pictures, PDFs and recordings that notebooks need, by id.
-const filesOf = (n, out) => { for (const id of n.pages) { const p = S.pages.get(id); if (!p) return false; for (const a of [p.bg, ...p.items.map(i => i.src)]) if (a) out.add(fileOf(a)); } for (const r of S.recs.values()) if (r.nb === n.id && r.src) out.add(r.src); return true; };
+// Pictures, PDFs and recordings that notebooks need, by id. Stickers of the store are drawn by the app and are no files.
+const fileSrc = l => l.filter(a => a && !isSticker(a)), pagePics = p => fileSrc([p.bg, ...p.items.map(i => i.src)]), moved = (l, as) => l.map(i => i.src && !isSticker(i.src) ? { ...i, src: as[i.src] } : i);
+const filesOf = (n, out) => { for (const id of n.pages) { const p = S.pages.get(id); if (!p) return false; for (const a of pagePics(p)) out.add(fileOf(a)); } for (const r of S.recs.values()) if (r.nb === n.id && r.src) out.add(r.src); return true; };
 export const filesIn = n => { const out = new Set(); filesOf(n, out); return [...out]; };
 export const filesOfBook = async id => { const n = S.notebooks.get(id), out = new Set(); if (!n) return null; await ensure(id); return filesOf(n, out) ? [...out] : null; };
 export async function usedFiles() { // null when a page is missing here, so that nothing is taken for unused by mistake
   const out = new Set(); for (const n of [...S.notebooks.values()]) { await ensure(n.id); if (!filesOf(n, out)) return null; }
-  for (const e of S.elems.values()) for (const i of e.items) if (i.src) out.add(fileOf(i.src)); return out;
+  for (const e of S.elems.values()) for (const a of fileSrc(e.items.map(i => i.src))) out.add(fileOf(a)); return out;
 }
 // light: for the copy in Drive. Pictures and PDFs are there already as files of their own, so the copy names them instead of holding them.
 // A picture that is nowhere to be found stops the copy: the one in Drive now may be from an older version and hold the only picture left.
 export async function backup(ids, all, light) {
   const nbs = ids.map(i => S.notebooks.get(i)), out = { app: 'notemate', v: 1, folders: [...S.folders.values()], notebooks: nbs, pages: [], assets: {}, names: {}, files: [], recs: [], decks: all ? [...S.decks.values()] : [], elems: all ? [...S.elems.values()] : [] };
   for (const r of S.recs.values()) if (ids.includes(r.nb)) { const b = await getAudio(r.src).catch(() => null); if (b) out.recs.push({ ...r, audio: await b64(b) }); }
-  for (const e of out.elems) for (const i of e.items) if (i.src && !out.assets[i.src]) out.assets[i.src] = await b64(await getAsset(i.src));
-  for (const n of nbs) { await ensure(n.id); for (const id of n.pages) { const p = S.pages.get(id); if (!p) continue; out.pages.push(packPage(p)); for (const a of [p.bg, ...p.items.map(i => i.src)]) { const f = a && fileOf(a); if (!f || out.assets[f] || out.files.includes(f)) continue; if (light) { if (!isPdf(a) && !await hasAsset(f)) await getAsset(f); out.files.push(f); continue; } const b = await getAsset(f); if (b.name) out.names[f] = b.name; out.assets[f] = await b64(b); } } }
+  for (const e of out.elems) for (const a of fileSrc(e.items.map(i => i.src))) if (!out.assets[a]) out.assets[a] = await b64(await getAsset(a));
+  for (const n of nbs) { await ensure(n.id); for (const id of n.pages) { const p = S.pages.get(id); if (!p) continue; out.pages.push(packPage(p)); for (const a of pagePics(p)) { const f = fileOf(a); if (out.assets[f] || out.files.includes(f)) continue; if (light) { if (!isPdf(a) && !await hasAsset(f)) await getAsset(f); out.files.push(f); continue; } const b = await getAsset(f); if (b.name) out.names[f] = b.name; out.assets[f] = await b64(b); } } }
   return new Blob([JSON.stringify(out)], { type: 'application/json' });
 }
 export async function restore(file) {
@@ -77,9 +79,9 @@ export async function restore(file) {
   tx('กู้คืนไฟล์สำรอง', () => {
     for (const f of d.folders) fid[f.id] = S.folders.has(f.id) ? f.id : uid('fd');
     for (const f of d.folders) if (!S.folders.has(f.id)) put('folders', fid[f.id], { ...f, id: fid[f.id], parent: fid[f.parent] || null });
-    for (const n of d.notebooks) { const id = nid[n.id] = uid('nb'); markLoaded(id); const ps = n.pages.filter(p => pages.has(p)).map(o => { const p = pages.get(o), np = pid[o] = uid('pg'); put('pages', np, { ...p, id: np, nb: id, bg: bg(p.bg), items: p.items.map(i => i.src ? { ...i, src: as[i.src] } : i) }); return np; }); put('notebooks', id, { ...n, id, pages: ps, folder: fid[n.folder] || null }); }
+    for (const n of d.notebooks) { const id = nid[n.id] = uid('nb'); markLoaded(id); const ps = n.pages.filter(p => pages.has(p)).map(o => { const p = pages.get(o), np = pid[o] = uid('pg'); put('pages', np, { ...p, id: np, nb: id, bg: bg(p.bg), items: moved(p.items, as) }); return np; }); put('notebooks', id, { ...n, id, pages: ps, folder: fid[n.folder] || null }); }
   });
   for (const { audio, ...r } of d.recs || []) if (nid[r.nb]) { const id = uid('rc'); put('recs', id, { ...r, id, nb: nid[r.nb], src: await putAudio(unb64(audio)) }); }
-  for (const k of ['decks', 'elems']) for (const x of d[k] || []) if (!S[k].has(x.id)) put(k, x.id, k === 'elems' ? { ...x, items: x.items.map(i => i.src ? { ...i, src: as[i.src] } : i) } : x);
+  for (const k of ['decks', 'elems']) for (const x of d[k] || []) if (!S[k].has(x.id)) put(k, x.id, k === 'elems' ? { ...x, items: moved(x.items, as) } : x);
   return d.notebooks.length;
 }

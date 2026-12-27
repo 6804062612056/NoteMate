@@ -26,6 +26,10 @@ export const THEMES = [
   T('blueprint', 'พิมพ์เขียว', ['#eef4fb', '#1c56a5', '#ffffff', '#122c4f', '#1c56a5'], ['#0d2344', '#0a1b36', '#cfe2ff', '#dbe8ff', '#8cc0ff'], 'Chakra Petch', 'square', 'grid'),
   T('graph', 'กระดาษกราฟ', ['#fdfdf8', '#dfeee0', '#1f3a2a', '#22302a', '#c93a27'], ['#17191a', '#212826', '#dcebdf', '#e9ece8', '#ff8a73'], 'Niramit', 'soft', 'grid'),
   T('terminal', 'เทอร์มินัล', ['#f4f6f2', '#101810', '#8df58d', '#10200f', '#1c7a2e'], ['#070b07', '#0c140c', '#7dff8a', '#c9f7cc', '#5dff70'], 'Chakra Petch', 'square', 'lines'),
+  T('matcha', 'มัทฉะ', ['#f8faf0', '#b7c98b', '#2c3a14', '#2a3018', '#5c7d2a'], ['#181c12', '#2c3620', '#e0eac4', '#e8edda', '#a9cc6a'], 'K2D', 'round', 'bubbles'),
+  T('milktea', 'ชานม', ['#fdf7f0', '#e6c7a5', '#45291a', '#3c2a20', '#b0633a'], ['#201915', '#3a2a20', '#f3dcc4', '#f2e7dc', '#e0a27a'], 'Mali', 'pill', 'dots'),
+  T('berry', 'สตรอว์เบอร์รี', ['#fff5f5', '#d93a40', '#ffffff', '#3f1a1c', '#c62a3a'], ['#231415', '#4a1c20', '#ffd9da', '#f9e6e6', '#ff8b90'], 'Itim', 'pill', 'bubbles'),
+  T('cyber', 'ไซเบอร์', ['#f4f3fb', '#1b1038', '#7df9ff', '#1a1430', '#a0148c'], ['#0d0a1c', '#170f33', '#7df9ff', '#e9e6ff', '#ff5fd2'], 'Chakra Petch', 'square', 'grid'),
 ];
 
 // ---------- colours ----------
@@ -43,7 +47,7 @@ function shades([page, side, sideInk, ink, main], own, dark) { // every colour t
 }
 
 // A style by its id, by its Thai name, or by the colour or mood that people call it by.
-const CALLED = { green: 'mint', เขียว: 'mint', ป่า: 'forest', blue: 'ocean', น้ำเงิน: 'ocean', ฟ้า: 'ocean', pink: 'sakura', ชมพู: 'sakura', cute: 'candy', น่ารัก: 'candy', pastel: 'lavender', พาสเทล: 'lavender', purple: 'lavender', ม่วง: 'lavender', orange: 'sunset', ส้ม: 'sunset', brown: 'cocoa', น้ำตาล: 'cocoa', minimal: 'ink', black: 'ink', ดำ: 'ink', yellow: 'classic', เหลือง: 'classic', default: 'classic', เดิม: 'classic', vintage: 'library', space: 'night', อวกาศ: 'night', hacker: 'terminal' };
+const CALLED = { green: 'mint', เขียว: 'mint', ป่า: 'forest', blue: 'ocean', น้ำเงิน: 'ocean', ฟ้า: 'ocean', pink: 'sakura', ชมพู: 'sakura', cute: 'candy', น่ารัก: 'candy', pastel: 'lavender', พาสเทล: 'lavender', purple: 'lavender', ม่วง: 'lavender', orange: 'sunset', ส้ม: 'sunset', brown: 'cocoa', น้ำตาล: 'cocoa', minimal: 'ink', black: 'ink', ดำ: 'ink', yellow: 'classic', เหลือง: 'classic', default: 'classic', เดิม: 'classic', vintage: 'library', space: 'night', อวกาศ: 'night', hacker: 'terminal', red: 'berry', แดง: 'berry', neon: 'cyber', นีออน: 'cyber', ชาเขียว: 'matcha' };
 export const named = v => { const s = String(v ?? '').trim().toLowerCase().replace(/^(ธีม|สี)\s*/, ''); return s ? THEMES.find(t => t.id === s || t.name === s)?.id || CALLED[s] || null : null; };
 
 // ---------- what is chosen ----------

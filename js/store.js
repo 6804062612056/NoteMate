@@ -1,6 +1,7 @@
 // State, undo history and storage. Every record is immutable: edits replace the object.
 import * as Sync from './sync.js';
 import { isPdf, drawPdf, dropped } from './pdfs.js';
+import * as Stickers from './stickers.js';
 export const uid = p => p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 export const S = { folders: new Map(), notebooks: new Map(), pages: new Map(), recs: new Map(), decks: new Map(), elems: new Map(), settings: { finger: 'auto', bar: 'top', theme: 'auto', scroll: 'vertical', ai_side: 'right', ai_width: 350, motion: 'on', covers: 'page', sort: 'updated', home: null } };
 export const app = { view: 'library', nb: null, page: 0, tabs: [], filter: { kind: 'all' } };
@@ -271,6 +272,7 @@ export const getAudio = async id => { const b = await backend.getAsset(id); retu
 // ---------- images ----------
 const imgs = new Map(), bad = new Map(); // bad: when something could not be opened, so that scrolling does not ask for it again and again
 export function image(id, px = 1e4) { // px: how wide it is about to be drawn
+  if (Stickers.isSticker(id)) return Stickers.canvas(id);
   if (isPdf(id)) return pdfPage(id, px <= 400);
   const e = imgs.get(id); if (e) return e.ok ? e.img : null; if (Date.now() - bad.get(id) < 15000) return null;
   loadImage(id).then(() => emit('image', id), err => { bad.set(id, Date.now()); console.error('image', id, err); }); return null;
@@ -294,6 +296,7 @@ function trim(small, most, idle = 0) { // what the last painting used stays, eve
 export const failed = id => Date.now() - bad.get(id) < 15000;
 export const loadSmall = id => loadPdf(id, true, true); // a PDF page, 400 pixels wide
 export function loadImage(id) {
+  if (Stickers.isSticker(id)) return document.fonts.load(`700 24px ${Stickers.FONT}`, 'กa').then(() => Stickers.canvas(id), () => Stickers.canvas(id));
   if (isPdf(id)) return loadPdf(id, false, true);
   let e = imgs.get(id); if (e) return e.p;
   e = { ok: false, img: new Image() }; imgs.set(id, e);

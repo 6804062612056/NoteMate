@@ -11,21 +11,23 @@ export const TAPES = ['#f2a900', '#e0312f', '#2447f9', '#0c8a5b', '#16181f'];
 export const colorsOf = kind => { const l = S.settings['colors_' + kind]; return Array.isArray(l) && l.length ? l : { pen: COLORS.slice(0, 5), marker: MARKS, tape: TAPES }[kind]; };
 export const TOOLS = { hand: 'เลื่อน', ball: 'ปากกาลูกลื่น', fountain: 'ปากกาหมึกซึม', brush: 'พู่กัน', marker: 'ไฮไลต์', eraser: 'ยางลบ', lasso: 'เลือก', shape: 'รูปทรง', text: 'ข้อความ', tape: 'เทปปิดคำตอบ', ask: 'วงถาม AI', laser: 'เลเซอร์' };
 export const PENS = ['fountain', 'ball', 'brush'];
-// Three sizes on the bar for each kind of tool. The three pens share theirs: the size belongs to the bar, not to a pen. l: the sizes, i: the one in use
+// Three sizes on the bar for each kind of tool. The three pens share theirs, and one colour: both belong to the bar, not to a pen. l: the sizes, i: the one in use
 export const WIDTHS = { pen: [2.5, 4, 7], marker: [16, 26, 42], eraser: [14, 26, 60], shape: [2, 3, 6], text: [20, 26, 40], tape: [28, 40, 64] };
 export const kindOf = n => PENS.includes(n) ? 'pen' : n, sizesOf = n => T.sizes[kindOf(n)];
 export const T = {
   sizes: Object.fromEntries(Object.entries(WIDTHS).map(([k, l]) => [k, { l, i: 1 }])),
   tool: 'fountain', last: 'fountain', pen: 'fountain', // pen: the one behind the pen button of the bar
-  ball: { c: '#16181f', w: 4 }, fountain: { c: '#2447f9', w: 4 }, brush: { c: '#16181f', w: 4 }, marker: { c: '#ffe44d', w: 26 },
+  ball: { c: '#2447f9', w: 4 }, fountain: { c: '#2447f9', w: 4 }, brush: { c: '#2447f9', w: 4 }, marker: { c: '#ffe44d', w: 26 },
   eraser: { w: 26, mode: 'stroke' }, lasso: {}, shape: { c: '#16181f', w: 3, k: 'rect', fill: null, dash: false },
   text: { c: '#16181f', w: 26, font: 'sans', b: false, u: false, align: 'left' }, tape: { c: '#f2a900', w: 40 }, laser: { c: '#ff2b2b' }, ask: { auto: false }, hand: {},
 };
-try { const t = JSON.parse(localStorage.cn_tools || '{}'); for (const k in t) if (T[k] && typeof T[k] === 'object') Object.assign(T[k], t[k]); if (PENS.includes(t.pen)) T.tool = T.last = T.pen = t.pen; for (const k in T.sizes) { const s = T.sizes[k], n = k === 'pen' ? 'fountain' : k, near = !t.sizes && t[n]?.w ? s.l.reduce((b, v, i) => Math.abs(v - t[n].w) < Math.abs(s.l[b] - t[n].w) ? i : b, 0) : s.i; setSize(n, near, s.l[near]); } } catch { }
+try { const t = JSON.parse(localStorage.cn_tools || '{}'); for (const k in t) if (T[k] && typeof T[k] === 'object') Object.assign(T[k], t[k]); if (PENS.includes(t.pen)) T.tool = T.last = T.pen = t.pen; inkOf(T[T.pen].c); for (const k in T.sizes) { const s = T.sizes[k], n = k === 'pen' ? 'fountain' : k, near = !t.sizes && t[n]?.w ? s.l.reduce((b, v, i) => Math.abs(v - t[n].w) < Math.abs(s.l[b] - t[n].w) ? i : b, 0) : s.i; setSize(n, near, s.l[near]); } } catch { }
 // Size number i on the bar becomes w and is the one in use.
 export function setSize(n, i, w) { const k = kindOf(n), s = T.sizes[k]; T.sizes[k] = { l: s.l.map((v, j) => j === i ? w : v), i }; for (const x of k === 'pen' ? PENS : [k]) T[x] = { ...T[x], w }; }
-function adjust(name, opts) { T[name] = { ...T[name], ...opts }; if (opts?.w && T.sizes[kindOf(name)]) { const s = sizesOf(name), i = s.l.indexOf(opts.w); setSize(name, i < 0 ? s.i : i, opts.w); } }
+function inkOf(c) { for (const x of PENS) T[x] = { ...T[x], c }; } // the one colour of the pens
+function adjust(name, opts) { T[name] = { ...T[name], ...opts }; if (opts?.c && PENS.includes(name)) inkOf(opts.c); if (opts?.w && T.sizes[kindOf(name)]) { const s = sizesOf(name), i = s.l.indexOf(opts.w); setSize(name, i < 0 ? s.i : i, opts.w); } }
 export function resize(n, i, w) { setSize(n, i, w); keepTools(); }
+export function putSizes(k, l) { const i = T.sizes[k].i; T.sizes[k] = { l: [...l], i }; resize(k === 'pen' ? PENS[0] : k, i, l[i]); } // all three at once
 const keepTools = () => { try { localStorage.cn_tools = JSON.stringify(T); } catch { } emit('tool'); };
 export function setTool(name, opts) {
   commitText(); endCrop(true); if (!TOOLS[name]) throw new Error('ไม่รู้จักเครื่องมือ ' + name);
@@ -34,7 +36,7 @@ export function setTool(name, opts) {
 }
 
 // Puts tools back to how they were. tools: whole sets of options by name
-export function putTools({ tools = {}, sizes, pick }) { commitText(); for (const n in tools) if (T[n] && typeof T[n] === 'object') T[n] = { ...tools[n] }; if (sizes) T.sizes = { ...T.sizes, ...sizes }; if (pick && TOOLS[pick]) setTool(pick); else keepTools(); }
+export function putTools({ tools = {}, sizes, pick }) { commitText(); for (const n in tools) if (T[n] && typeof T[n] === 'object') T[n] = { ...tools[n] }; const p = tools[T.pen] ? T.pen : PENS.find(n => tools[n]); if (p) inkOf(T[p].c); if (sizes) T.sizes = { ...T.sizes, ...sizes }; if (pick && TOOLS[pick]) setTool(pick); else keepTools(); }
 // Sets a tool up without picking it.
 export function tune(name, opts) { if (!TOOLS[name]) throw new Error('ไม่รู้จักเครื่องมือ ' + name); adjust(name, opts); keepTools(); }
 
@@ -269,7 +271,7 @@ function placeBar() {
     bar.replaceChildren(one ? btn('text', 'แก้ข้อความ', () => editText(selected()[0], sel.pid)) : selected().length === 1 && selected()[0].t === 'img' ? btn('crop', 'ครอบรูป', startCrop) : '',
       btn('claude', 'ถาม AI เรื่องที่เลือก', () => emit('ask')), btn('ball', 'เปลี่ยนสี', e => emit('recolor', e.currentTarget), selected().every(i => i.t === 'img') ? { hidden: true } : {}),
       btn('copy', 'ทำซ้ำ', () => paste(selected(), 24)), btn('cut', 'ตัด', () => copySel(true)), btn('trash', 'ลบ', removeSel),
-      btn('more', 'เพิ่มเติม', e => menu(e.currentTarget, [['copy', 'คัดลอก', () => copySel()], ['star', 'เก็บเป็นชิ้นส่วน', () => emit('keep')], ['front', 'ไว้หน้าสุด', () => { const s = sel, p = S.pages.get(s.pid); tx('จัดลำดับ', () => setItems(s.pid, [...p.items.filter(i => !s.ids.has(i.id)), ...p.items.filter(i => s.ids.has(i.id))])); }], ['pages', 'ไว้หลังสุด', () => { const s = sel, p = S.pages.get(s.pid); tx('จัดลำดับ', () => setItems(s.pid, [...p.items.filter(i => s.ids.has(i.id)), ...p.items.filter(i => !s.ids.has(i.id))])); }]])));
+      btn('more', 'เพิ่มเติม', e => menu(e.currentTarget, [['copy', 'คัดลอก', () => copySel()], ['sticker', 'เก็บเป็นสติกเกอร์', () => emit('keep')], ['front', 'ไว้หน้าสุด', () => { const s = sel, p = S.pages.get(s.pid); tx('จัดลำดับ', () => setItems(s.pid, [...p.items.filter(i => !s.ids.has(i.id)), ...p.items.filter(i => s.ids.has(i.id))])); }], ['pages', 'ไว้หลังสุด', () => { const s = sel, p = S.pages.get(s.pid); tx('จัดลำดับ', () => setItems(s.pid, [...p.items.filter(i => s.ids.has(i.id)), ...p.items.filter(i => !s.ids.has(i.id))])); }]])));
   }
   const p = S.pages.get(sel.pid), i = nbOf()?.pages.indexOf(sel.pid); if (!p || i < 0) { bar.hidden = true; return; }
   const b = crop ? K.bounds(K.cropTo(crop.it, crop.F, crop.f)) : K.union(selected()); bar.hidden = false; const bw = bar.offsetWidth, bh = bar.offsetHeight;
