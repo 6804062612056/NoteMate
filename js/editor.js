@@ -34,6 +34,8 @@ export function setTool(name, opts) {
   T.tool = name; adjust(name, opts); if (name !== 'lasso') select(null); keepTools();
 }
 
+// Puts tools back to how they were. tools: whole sets of options by name
+export function putTools({ tools = {}, sizes, pick }) { commitText(); for (const n in tools) if (T[n] && typeof T[n] === 'object') T[n] = { ...tools[n] }; if (sizes) T.sizes = { ...T.sizes, ...sizes }; if (pick && TOOLS[pick]) setTool(pick); else keepTools(); }
 // Sets a tool up without picking it.
 export function tune(name, opts) { if (!TOOLS[name]) throw new Error('ไม่รู้จักเครื่องมือ ' + name); adjust(name, opts); keepTools(); }
 

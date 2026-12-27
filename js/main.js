@@ -7,6 +7,7 @@ import { colorPanel } from './colors.js';
 import { C, ext, run, library, loadTabs } from './commands.js';
 import * as AI from './claude.js';
 import * as Talks from './talks.js';
+import * as Guard from './guard.js';
 import * as Covers from './covers.js';
 import * as Sync from './sync.js';
 import * as Drive from './drive.js';
@@ -78,7 +79,7 @@ function prefs(first) {
   const seg = (v, t) => h('i', { class: 'tx' }, t), pickOne = (name, list, val = S.settings[name], draw = seg) => radios(name, list, val, draw), wide = (name, hint, c) => h('div', { class: 'line tall' }, h('span', { class: 'what' }, name, hint && h('small', null, hint)), c), one = (name, hint, c) => h('div', { class: 'line' }, h('span', { class: 'what' }, name, hint && h('small', null, hint)), c);
   const parts = {
     ...(Sync.enabled ? { me: ['user', 'บัญชี', () => accountForm()] } : {}),
-    ai: ['claude', 'AI', () => [AI.keyForm(), group(AI.hosted ? 'แผงแชต' : null, wide('ตำแหน่งแผงแชต', 'ลากขอบแผงเพื่อปรับความกว้าง', pickOne('ai_side', [['left', 'ซ้าย'], ['right', 'ขวา']], undefined, scene(v => Shot.chatShot(v, shade(), S.settings.bar)))))]],
+    ai: ['claude', 'AI', () => [AI.keyForm(), group('ก่อน AI เปลี่ยนอะไร', wide('ให้ AI ถามก่อน', { all: 'ถามก่อนทุกอย่างที่ AI จะเขียน แก้ หรือลบ', key: 'ถามก่อนเปลี่ยนการตั้งค่า สี ธีม ลบ หรือแทนที่ของเดิม ส่วนการเขียนและสรุปลงหน้าใหม่ทำได้เลย', none: 'ทำได้เลยทุกอย่าง กดเลิกทำทีหลังได้ ยกเว้นลบถาวรและลบทีละมาก ๆ ที่ยังถามเสมอ' }[Guard.mode()], pickOne('ai_ask', Object.entries(Guard.MODES), Guard.mode()))), group(AI.hosted ? 'แผงแชต' : null, wide('ตำแหน่งแผงแชต', 'ลากขอบแผงเพื่อปรับความกว้าง', pickOne('ai_side', [['left', 'ซ้าย'], ['right', 'ขวา']], undefined, scene(v => Shot.chatShot(v, shade(), S.settings.bar)))))]],
     look: ['shape', 'ธีมและหน้าตา', () => lookForm(one, wide, pickOne)],
     write: ['ball', 'การเขียน', () => [group('นิ้วและปากกา', one('นิ้วบนหน้ากระดาษ', 'อัตโนมัติ คือเขียนได้จนกว่าจะใช้ Apple Pencil', pickOne('finger', [['auto', 'อัตโนมัติ'], ['draw', 'เขียน'], ['scroll', 'เลื่อนหน้า']]))),
       group('หน้า', wide('แถบเครื่องมือ', null, pickOne('bar', [['top', 'บน'], ['left', 'ซ้าย'], ['right', 'ขวา']], undefined, scene(v => Shot.barShot(v, shade())))), one('เลื่อนหน้า', null, pickOne('scroll', [['vertical', 'ขึ้นลง'], ['horizontal', 'ซ้ายขวา']])))]],
@@ -90,7 +91,7 @@ function prefs(first) {
   const draw = () => { nav.replaceChildren(...Object.entries(parts).map(([k, [ic, t]]) => h('button', { type: 'button', class: 'nav', 'data-k': k, 'aria-current': k === tab ? 'true' : null, onclick: () => { tab = k; draw(); show(); room.scrollTop = 0; play(pane, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], 200); } }, icon(ic, 22), h('span', null, t)))); pane.replaceChildren(h('h3', { class: 'top' }, parts[tab][1]), ...parts[tab][2]()); nav.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
   return sheet('prefs', 'ตั้งค่า', (d, close) => {
     Looks.dress(d); draw(); requestAnimationFrame(show); d.redraw = () => { const y = room.scrollTop, at = document.activeElement, id = at?.name && `[name="${at.name}"]:checked`; draw(); show(); room.scrollTop = y; if (id && d.contains(document.activeElement) === false || id) pane.querySelector(id)?.focus({ preventScroll: true }); };
-    d.addEventListener('change', e => { const { name, value, type, checked } = e.target; if (!name || !(name in SET)) return; const v = type === 'checkbox' ? checked ? 'on' : 'off' : value; go('update_settings', { [SET[name]]: v }).then(() => { if (tab === 'look' && d.isConnected && type !== 'color') d.redraw(); }); });
+    d.addEventListener('change', e => { const { name, value, type, checked } = e.target; if (name === 'ai_ask') { saveSettings({ ai_ask: value }); return d.redraw(); } /* only the person sets that; no command does */ if (!name || !(name in SET)) return; const v = type === 'checkbox' ? checked ? 'on' : 'off' : value; go('update_settings', { [SET[name]]: v }).then(() => { if (tab === 'look' && d.isConnected && type !== 'color') d.redraw(); }); });
     return [h('aside', null, h('header', null, btn('back', 'กลับ', close), h('h2', null, 'ตั้งค่า')), nav), room];
   });
 }

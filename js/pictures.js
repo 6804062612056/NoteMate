@@ -13,10 +13,12 @@ function keep(blob, w, h, title) { const p = { id: uid('pic'), blob, w, h, title
 export async function attached(blob, title) { const im = await load(blob); return keep(blob, im.naturalWidth, im.naturalHeight, title).id; }
 const load = async blob => { const url = URL.createObjectURL(blob), im = new Image(); try { im.src = url; await im.decode(); return im; } finally { setTimeout(() => URL.revokeObjectURL(url), 5000); } };
 
+// The AI often leaves out the names of the formats, without which it is not drawn.
+export const named = svg => svg.replace(/<svg(?=[\s>])[^>]*/, t => t + (/\sxmlns=/.test(t) ? '' : ' xmlns="http://www.w3.org/2000/svg"') + (/xlink:/.test(svg) && !/xmlns:xlink=/.test(t) ? ' xmlns:xlink="http://www.w3.org/1999/xlink"' : ''));
 // The SVG is only ever loaded as an image, where scripts and outside files do not run, and what is kept is a PNG of it.
 export async function drawing(svg, title) {
   if (svg.length > 300000) throw new Error('The SVG is too long');
-  const at = svg.indexOf('<svg'); const doc = new DOMParser().parseFromString(at > 0 ? svg.slice(at) : svg, 'image/svg+xml'), root = doc.documentElement; if (root.nodeName !== 'svg' || doc.querySelector('parsererror')) throw new Error('Not valid SVG: ' + (doc.querySelector('parsererror')?.textContent || 'no svg element').slice(0, 200));
+  const at = svg.indexOf('<svg'); svg = named(svg); const doc = new DOMParser().parseFromString(at > 0 ? svg.slice(at) : svg, 'image/svg+xml'), root = doc.documentElement; if (root.nodeName !== 'svg' || doc.querySelector('parsererror')) throw new Error('Not valid SVG: ' + (doc.querySelector('parsererror')?.textContent || 'no svg element').slice(0, 200));
   root.querySelectorAll('script,foreignObject,iframe,audio,video').forEach(e => e.remove());
   for (const e of [root, ...root.querySelectorAll('*')]) for (const a of [...e.attributes]) if (/^on/i.test(a.name) || /href$/i.test(a.name) && !/^(#|data:image\/(png|jpe?g|webp|gif))/i.test(a.value.trim())) e.removeAttribute(a.name);
   const box = (root.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number), w = box[2] > 0 ? box[2] : parseFloat(root.getAttribute('width')) || 800, h = box[3] > 0 ? box[3] : parseFloat(root.getAttribute('height')) || 600, k = 1600 / Math.max(w, h);

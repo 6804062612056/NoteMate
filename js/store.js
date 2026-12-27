@@ -18,11 +18,13 @@ export function tx(label, fn, group) {
   try { return fn(); } finally {
     const e = open; open = null;
     const top = past.at(-1); if (e.ch.size && group?.startsWith('text:') && top?.group === group) { for (const [k, c] of e.ch) { const t = top.ch.get(k); if (t) t.after = c.after; else top.ch.set(k, c); } future.length = 0; emit('history'); } // one text box is one step to undo, however often it was saved
-    else if (e.ch.size) { past.push(e); if (past.length > 300) past.shift(); future.length = 0; emit('history'); }
+    else if (e.ch.size) { past.push(e); if (past.length > 300) keepLast(); future.length = 0; emit('history'); }
   }
 }
+export const author = { ai: false }; // while the AI writes on a page: new things there are marked by: 'ai', so that they can be told from the person's own
 export function put(kind, id, obj) {
   const before = S[kind].get(id) || null, k = kind + ':' + id;
+  if (author.ai && obj && kind === 'pages') { const had = new Set(before?.items.map(i => i.id)); obj = { ...obj, items: obj.items.map(i => i.by || had.has(i.id) ? i : { ...i, by: 'ai' }) }; }
   if (open) { const c = open.ch.get(k); if (c) c.after = obj; else open.ch.set(k, { kind, id, before, after: obj }); }
   apply(kind, id, obj);
 }
@@ -42,8 +44,30 @@ function step(from, to, side) {
   } while (g && from.at(-1)?.group === g);
   emit('history'); return e.label;
 }
+// The last 300 steps are kept. An order of the AI is one step however many changes it took, and is kept or dropped whole.
+function keepLast() { let n = past.reduce((n, e, i) => n + !(i && e.group && e.group === past[i - 1].group), 0); while (n-- > 300) { const g = past[0].group; do past.shift(); while (g && past[0]?.group === g); } }
 export const undo = () => step(past, future, 'before');
 export const redo = () => step(future, past, 'after');
+// What was done in one order to the AI (a group) can be taken back later too, when the person has gone on working since. Their own work stays.
+const changesOf = group => { const m = new Map(); for (const e of past) if (e.group === group) for (const [k, c] of e.ch) { const t = m.get(k); if (t) t.after = c.after; else m.set(k, { ...c }); } return m; };
+export const canUndoGroup = group => !!group && past.some(e => e.group === group) && !past.some(e => e.reverts === group);
+export const lastGroup = (start, but) => past.findLast(e => e.group?.startsWith(start) && e.group !== but && canUndoGroup(e.group))?.group || null;
+export const recent = n => past.slice(-n).map(e => e.label);
+export function madeIn(group) { const l = new Set(); if (group) for (const c of changesOf(group).values()) { if (!c.before) l.add(c.id); if (c.kind === 'pages' && c.after) { const had = new Set(c.before?.items.map(i => i.id)); for (const i of c.after.items) if (!had.has(i.id)) l.add(i.id); } } return l; } // ids of what came into being in that order
+export function undoGroup(group) {
+  if (!canUndoGroup(group)) return null; const first = past.findIndex(e => e.group === group), label = past[first].label; if (past.slice(first).every(e => e.group === group)) { undo(); return { label, kept: 0 }; }
+  const l = [...changesOf(group).values()], now = c => S[c.kind].get(c.id) || null, plain = n => ({ ...n, updated: 0 }), kept = new Set(), to = new Map();
+  for (const c of l) if (c.kind === 'pages' && !c.before && now(c) && now(c) !== c.after) kept.add(c.id); // a page of the AI on which the person has written since
+  const books = new Set(l.filter(c => c.kind === 'notebooks' && !c.before && now(c) && (!Sync.same(plain(now(c)), plain(c.after)) || now(c).pages.some(i => kept.has(i)))).map(c => c.id)); // a notebook of the AI that the person has used since stays whole
+  for (const c of l) {
+    const cur = now(c), same = cur === c.after; if (books.has(c.id) || kept.has(c.id) || c.kind === 'pages' && books.has((c.after || cur)?.nb)) continue; if (!cur && c.after) continue; // deleted since
+    let v = same || !c.before ? c.before : Sync.merge(c.after, cur, c.before);
+    if (c.kind === 'notebooks' && v && cur) { const add = cur.pages.filter(i => kept.has(i) && !v.pages.includes(i)); if (add.length) v = { ...v, pages: [...v.pages, ...add] }; if (!v.pages.length) { kept.add(c.id); continue; } }
+    if (cur || v) to.set(c.kind + ':' + c.id, { ...c, v });
+  }
+  for (const id of kept) if (S.notebooks.has(id)) for (const i of S.notebooks.get(id).pages) to.delete('pages:' + i);
+  tx('เลิกทำ: ' + label.replace(/^AI: /, ''), () => { for (const c of to.values()) put(c.kind, c.id, c.v); if (open) open.reverts = group; }); return { label, kept: kept.size };
+}
 export const canUndo = () => past.length > 0;
 export const canRedo = () => future.length > 0;
 
@@ -78,6 +102,7 @@ export async function flush() {
 }
 export const pending = () => dirty.size > 0 || busy;
 export function saveSettings(patch) {
+  emit('setting', { before: S.settings, patch }); // js/guard.js remembers how it was
   S.settings = { ...S.settings, ...patch };
   dirty.set('settings', { kind: 'settings', id: 'settings', obj: S.settings }); schedule(); emit('settings');
 }

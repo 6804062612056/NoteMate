@@ -42,13 +42,17 @@ function shades([page, side, sideInk, ink, main], own, dark) { // every colour t
   return { bg: page, ink: ink, soft: clear(mix(ink, page, .36), page, card, field), line: mix(page, ink, .15), field, card, tint, blue, 'on-blue': best(blue), fill: main, 'on-fill': best(main), shelf: side, 'shelf-ink': sideInk, 'shelf-on': on, red: deep ? '#ff8a85' : clear('#c8201f', page, card) };
 }
 
+// A style by its id, by its Thai name, or by the colour or mood that people call it by.
+const CALLED = { green: 'mint', เขียว: 'mint', ป่า: 'forest', blue: 'ocean', น้ำเงิน: 'ocean', ฟ้า: 'ocean', pink: 'sakura', ชมพู: 'sakura', cute: 'candy', น่ารัก: 'candy', pastel: 'lavender', พาสเทล: 'lavender', purple: 'lavender', ม่วง: 'lavender', orange: 'sunset', ส้ม: 'sunset', brown: 'cocoa', น้ำตาล: 'cocoa', minimal: 'ink', black: 'ink', ดำ: 'ink', yellow: 'classic', เหลือง: 'classic', default: 'classic', เดิม: 'classic', vintage: 'library', space: 'night', อวกาศ: 'night', hacker: 'terminal' };
+export const named = v => { const s = String(v ?? '').trim().toLowerCase().replace(/^(ธีม|สี)\s*/, ''); return s ? THEMES.find(t => t.id === s || t.name === s)?.id || CALLED[s] || null : null; };
+
 // ---------- what is chosen ----------
 const KEYS = ['accent', 'side', 'page', 'bg', 'font', 'round'], valid = (k, v) => k === 'bg' ? v in PATTERNS : k === 'round' ? v in CORNERS : k === 'font' ? Fonts.THAI.has(v) : /^#[0-9a-f]{6}$/i.test(v);
 const kept = () => S.settings.home || {}, themeOf = id => THEMES.find(t => t.id === id) || THEMES[0];
 export function now() { const o = kept(), t = themeOf(o.theme), own = Object.fromEntries(KEYS.filter(k => o[k] && valid(k, o[k])).map(k => [k, o[k]])); return { style: t.id, name: t.name, bg: t.bg, font: t.font, round: t.round, ...own, card: o.card in CARDS ? o.card : 'm', view: o.view === 'list' ? 'list' : 'grid', changed: Object.keys(own).length > 0 }; }
 // The settings after a change, or null when there is none. Another style brings everything of its own. '' puts one thing back to that of the style.
-export function change(a) {
-  const l = Object.entries(a).filter(([, v]) => v !== undefined); if (!l.length) return null; const o = { ...kept() };
+export function change(a, from = kept()) {
+  const l = Object.entries(a).filter(([, v]) => v !== undefined); if (!l.length) return null; const o = { ...from };
   if (a.style) { for (const k of KEYS) delete o[k]; o.theme = themeOf(a.style).id; } for (const [k, v] of l) if (k !== 'style') { if (v === '') delete o[k]; else o[k] = v; } return o;
 }
 export function vars(id, own = {}) {
