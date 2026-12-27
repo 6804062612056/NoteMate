@@ -3,7 +3,6 @@ import { S, app, put, tx, uid, undo, redo, on, emit, putAsset, loadImage, image 
 import * as K from './ink.js';
 import * as Fonts from './fonts.js';
 import { h, $, btn, toast, menu, popover } from './ui.js';
-import { keysButton } from './keys.js';
 
 export const COLORS = ['#16181f', '#2447f9', '#e0312f', '#0c8a5b', '#f08a00', '#8a3ffc', '#7a7f8c', '#ffffff'];
 export const MARKS = ['#ffe44d', '#9cf09a', '#8fd8ff', '#ffb0d0', '#ffc27a', '#d5bcff'];
@@ -308,7 +307,7 @@ export function styleText(o) { // size, font, b, u, c: for the box being typed i
 export const focusText = () => textEd?.ta.focus({ preventScroll: true });
 function textBar() { // beside the box: what is needed while typing. The rest is on the bar
   const b = h('div', { id: 'textbar', role: 'toolbar', 'aria-label': 'จัดข้อความ' });
-  b.append(keysButton(() => textEd.ta), ...colorsOf('pen').slice(0, 5).map(c => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': 'สี ' + c, onclick: () => styleText({ c }) })), btn('done', 'เสร็จ', () => commitText()));
+  b.append(...colorsOf('pen').slice(0, 5).map(c => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': 'สี ' + c, onclick: () => styleText({ c }) })), btn('done', 'เสร็จ', () => commitText()));
   b.addEventListener('pointerdown', e => e.preventDefault()); b.addEventListener('mousedown', e => e.preventDefault()); box.append(b); return b;
 }
 function grow() { const { ta, it } = textEd; ta.style.height = '0'; ta.style.height = Math.max(ta.scrollHeight, it.t === 'note' ? it.h || 160 : 0) + 'px'; }

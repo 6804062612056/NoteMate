@@ -53,7 +53,7 @@ const changesOf = group => { const m = new Map(); for (const e of past) if (e.gr
 export const canUndoGroup = group => !!group && past.some(e => e.group === group) && !past.some(e => e.reverts === group);
 export const lastGroup = (start, but) => past.findLast(e => e.group?.startsWith(start) && e.group !== but && canUndoGroup(e.group))?.group || null;
 export const recent = n => past.slice(-n).map(e => e.label);
-export function madeIn(group) { const l = new Set(); if (group) for (const c of changesOf(group).values()) { if (!c.before) l.add(c.id); if (c.kind === 'pages' && c.after) { const had = new Set(c.before?.items.map(i => i.id)); for (const i of c.after.items) if (!had.has(i.id)) l.add(i.id); } } return l; } // ids of what came into being in that order
+export function madeIn(group) { const l = new Set(); if (group) { const all = [...changesOf(group).values()], had = new Set(all.flatMap(c => c.kind === 'pages' && c.before ? c.before.items.map(i => i.id) : [])); for (const c of all) { if (!c.before) l.add(c.id); if (c.kind === 'pages' && c.after) for (const i of c.after.items) if (!had.has(i.id)) l.add(i.id); } } return l; } // ids of what came into being in that order
 export function undoGroup(group) {
   if (!canUndoGroup(group)) return null; const first = past.findIndex(e => e.group === group), label = past[first].label; if (past.slice(first).every(e => e.group === group)) { undo(); return { label, kept: 0 }; }
   const l = [...changesOf(group).values()], now = c => S[c.kind].get(c.id) || null, plain = n => ({ ...n, updated: 0 }), kept = new Set(), to = new Map();

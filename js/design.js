@@ -24,6 +24,16 @@ function rect(x, y, w, h, fill, r = 14, c, lw = 0, dash = false) { // c, lw: its
 }
 const disc = (x, y, r, fill, c, lw = 0) => ({ id: uid('i'), t: 'shape', k: 'ellipse', c: c || fill, w: lw, fill, dash: false, p: [x, y, x + r, y, x, y + r].map(one) });
 
+// The line at the top of the second page and those after it, and the number at the bottom.
+export function runner(title, w, { font, c, ink = c }) { const m = 60, t = text(say(title), m, 34, w - m * 2, { size: 19, b: true, c: ink, font }), l = K.layout(t).lines; if (l.length > 1) t.text = l[0] + '…'; return [t, line([m, 70, w - m, 70], c, 2.5)]; }
+export const footer = (s, w, h, { font, soft }) => text(s, 60, h - 46, w - 120, { size: 17, align: 'center', c: soft, font });
+// The look that a page was made with, as far as its colours and fonts tell, so that what is added later goes with it.
+export function guess(p) {
+  const dark = K.isDark(p), has = new Set(p.items.flatMap(i => [i.c, i.fill]).filter(Boolean)), fonts = new Map(); for (const i of p.items) if (i.t === 'text') fonts.set(i.font, (fonts.get(i.font) || 0) + i.text.length); const font = [...fonts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const score = L => (L.font === font ? 2 : 0) + L.tones.flat().filter(c => has.has(c)).length + (has.has(L.ink) ? 2 : 0) + (has.has(L.line) ? 1 : 0), [look, L] = Object.entries(LOOKS).filter(([, L]) => (L.color === 'dark') === dark).sort((a, b) => score(b[1]) - score(a[1]))[0];
+  const main = has.has(L.tones[0][0]) || score(L) < 4 ? null : p.items.find(i => i.t === 'shape' && /^#[0-9a-f]{6}$/i.test(i.fill || '') && (i.k === 'ellipse' || L.head === 'band') && !L.tones.flat().includes(i.fill))?.fill || null; return { look, color: main };
+}
+
 export function maker(look, color) { // color: another main colour
   const L = LOOKS[look] || LOOKS.modern, dark = L.color === 'dark', tones = L.tones.map(t => [...t]); if (color) { const v = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)), to = dark ? [34, 36, 43] : [255, 255, 255], k = dark ? .72 : .89; tones[0] = [color, '#' + v.map((a, i) => Math.round(a + (to[i] - a) * k).toString(16).padStart(2, '0')).join('')]; }
   const strong = i => tones[i % tones.length][0], pale = i => tones[i % tones.length][1], readable = i => contrast(strong(i), pale(i)) >= 3.6 ? strong(i) : L.ink, T = (t, x, y, w, o) => text(t, x, y, w, { c: L.ink, font: L.font, ...o });
@@ -101,11 +111,20 @@ export function maker(look, color) { // color: another main colour
     if (L.head === 'rule') return { h: y + 44, items: [line([m, 44, w - m, 44], strong(0), 5), t, s, line([m, y + 14, w - m, y + 14], strong(0), 2)].filter(Boolean) };
     return { h: y + 40, items: [...K.textRuns(t).map(r => ({ id: uid('i'), t: 'stroke', ink: 2, pen: 'marker', c: '#ffe44d', w: 26, p: [r.x, r.y + r.h * .78, .5, r.x + r.w, r.y + r.h * .78, .5].map(one) })), t, s].filter(Boolean) };
   }
+  const ink = () => ({ font: L.font, c: strong(0), ink: contrast(strong(0), dark ? '#22242b' : '#ffffff') >= 4 ? strong(0) : L.ink, soft: L.soft });
+  // Each block by itself, to be put between what is on a page: [{ pic, draw(f) }], where f makes a picture smaller. A heading stays with what it is above. most: how high a block may be.
+  function units(blocks, w, most) {
+    const out = [], l = blocks.map(b => { if (b.type !== 'heading') return b; const s = say(b.text || b.title), m = /^(\d{1,2})[.)]?\s+(?=\D)/.exec(s); return { ...b, text: m ? s.slice(m[0].length) : s, no: m?.[1] }; }), draw = (b, f = 1) => b.type === 'picture' ? kinds.picture(b, w, Math.min(w / b.img.w, 520 / b.img.h, 2.2) * b.img.h * f) : (kinds[b.type] || kinds.text)(b, w); let over = [];
+    for (let k = 0; k < l.length; k++) {
+      const b = l[k], r = draw(b); if (!r.items.length) continue; if (b.type === 'heading') { over.push(b); continue; } if (r.h > most) { const c = cut(b, q => draw(q).h <= most) || cut(b, null); if (c) { l.splice(k--, 1, ...c); continue; } }
+      const up = over; over = []; out.push({ pic: b.type === 'picture', draw: f => { const items = []; let y = 0; for (const q of up) { const d = draw(q); items.push(...d.items.map(i => K.transform(i, { dy: y }))); y += d.h + 14; } const d = draw(b, f); return { h: y + d.h, items: [...items, ...d.items.map(i => y ? K.transform(i, { dy: y }) : i)] }; } });
+    } for (const b of over) out.push({ draw: () => draw(b) }); return out;
+  }
   // Lays the blocks out. start: how far down the first page is taken already (then it gets no head). Gives a list of items for each page.
   function lay({ title, subtitle, blocks }, { w, h, start = 0 }) {
     const m = 60, end = h - 70, two = w >= 1200, cw = two ? (w - m * 2 - 36) / 2 : w - m * 2, pages = [], put = (l, dx, dy) => pages.at(-1).push(...l.map(i => K.transform(i, { dx, dy }))); let x = m, y = 0, from = 0, col = 0;
-    const fresh = first => { pages.push([]); col = 0; x = m; if (first && start) y = start; else if (first && say(title)) { const t = top(title, subtitle, w); put(t.items, 0, 0); y = t.h; } else if (!first && say(title)) { const t = T(say(title), m, 34, w - m * 2, { size: 19, b: true, c: readableOnPaper() }); if (K.layout(t).lines.length > 1) t.text = K.layout(t).lines[0] + '…'; put([t, line([m, 70, w - m, 70], strong(0), 2.5)], 0, 0); y = 96; } else y = 60; from = y; };
-    const readableOnPaper = () => contrast(strong(0), dark ? '#22242b' : '#ffffff') >= 4 ? strong(0) : L.ink, next = () => { if (two && !col) { col = 1; x = m + cw + 36; y = from; } else fresh(false); }, room = () => end - y;
+    const fresh = first => { pages.push([]); col = 0; x = m; if (first && start) y = start; else if (first && say(title)) { const t = top(title, subtitle, w); put(t.items, 0, 0); y = t.h; } else if (!first && say(title)) { put(runner(title, w, ink()), 0, 0); y = 96; } else y = 60; from = y; };
+    const next = () => { if (two && !col) { col = 1; x = m + cw + 36; y = from; } else fresh(false); }, room = () => end - y;
     fresh(true); if (start && end - y < 160) fresh(false); let no = 0; const many = blocks.filter(b => b.type === 'heading').length > 1;
     const l = blocks.map(b => { b = { ...b }; if (b.type === 'heading') { b.text = say(b.text || b.title).replace(/^\s*\d{1,2}[.)]\s+/, ''); if (many) b.no = ++no; } return b; }), draw = (b, W = cw, o) => (kinds[b.type] || kinds.text)(b, W, o);
     for (let k = 0; k < l.length; k++) {
@@ -120,7 +139,7 @@ export function maker(look, color) { // color: another main colour
       }
       put(r.items, x, y); y += r.h + GAP;
     }
-    if (say(title) && !start && pages.length > 1) pages.forEach((p, i) => p.push(T(`${i + 1} / ${pages.length}`, m, h - 46, w - m * 2, { size: 17, align: 'center', c: L.soft }))); return pages;
+    if (say(title) && !start && pages.length > 1) pages.forEach((p, i) => p.push(footer(`${i + 1} / ${pages.length}`, w, h, ink()))); return pages;
   }
-  return { lay, L };
+  return { lay, units, ink, L };
 }

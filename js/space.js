@@ -10,7 +10,8 @@ export async function room(p, all) {
   const c = cv.getContext('2d', { willReadFrequently: true }), over = all ? null : new Set(p.items.filter(i => i.t === 'shape' || i.t === 'stroke' && i.pen === 'marker').map(i => i.id));
   if (!p.bg || image(p.bg)) {
     c.scale(Q, Q); K.drawPage(c, { ...p, paper: { ...p.paper, kind: 'none' } }, over); const d = c.getImageData(0, 0, w, h).data, L = new Uint8Array(w * h), n = new Uint32Array(256);
-    for (let i = 0, k = 0; i < L.length; i++, k += 4) n[L[i] = (d[k] * 3 + d[k + 1] * 6 + d[k + 2]) / 10]++; let bg = 0; for (let i = 1; i < 256; i++) if (n[i] > n[bg]) bg = i;
+    for (let i = 0, k = 0; i < L.length; i++, k += 4) n[L[i] = Math.floor((d[k] * 3 + d[k + 1] * 6 + d[k + 2]) / 10)]++; // whole numbers, or a coloured page counts as full
+    let bg = 0; for (let i = 1; i < 256; i++) if (n[i] > n[bg]) bg = i;
     const ink = L.map(v => Math.abs(v - bg) > 45 ? 1 : 0), drawn = ink.slice(), row = (y, a, b) => { let s = 0; if (y >= 0 && y < h) for (let x = a; x < b; x++) s += drawn[y * w + x]; return s; };
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { // a long thin line, also a dotted one, is there to write on
       if (!drawn[y * w + x]) continue; let e = x, gap = 0, on = 0; for (let k = x; k < w && gap < 5; k++) if (drawn[y * w + k]) { e = k; gap = 0; on++; } else gap++;
