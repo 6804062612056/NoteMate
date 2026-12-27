@@ -1,7 +1,6 @@
 // The colour panel, the same everywhere: ready-made colours, a wheel, a grid, and the ones used lately.
-import { S, emit, saveSettings } from './store.js';
-import * as Goods from './goods.js';
-import { h, btn, icon, popover, toast } from './ui.js';
+import { S, saveSettings } from './store.js';
+import { h, btn, popover, toast } from './ui.js';
 import { wheel } from './wheel.js';
 
 const INK = ['#16181f', '#5a5f6b', '#9a9ea8', '#d9dade', '#ffffff', '#e0312f', '#f08a00', '#f5c518', '#4cbf56', '#3fb3cf', '#2447f9', '#53aaff', '#8a3ffc', '#b988ee', '#ec5fa8', '#8f1d1d', '#a54417', '#8a6100', '#0c8a5b', '#0b5d1e', '#00708a', '#1d3f94', '#5b2c91', '#943272', '#5a3a22'];
@@ -17,7 +16,7 @@ const GRID = LIGHT.flatMap((l, r) => [hsl(0, 0, r / 9), ...HUES.map(H => hsl(H, 
 const recent = () => { try { const l = JSON.parse(localStorage.cn_colors || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
 const used = c => { try { localStorage.cn_colors = JSON.stringify([c, ...recent().filter(x => x !== c)].slice(0, 20)); } catch { /* storage is blocked */ } };
 
-let tab = 'set', tabTheme = 'wheel'; const showing = {}; // showing: which set of the store the first tab has, by kind, and how the person's own was then. When that changes, it comes back by itself
+let tab = 'set', tabTheme = 'wheel';
 // value: the colour now, or null. pick(colour) is called for every choice, and the panel stays open. live(colour): while a finger moves on the wheel. drop: takes the colour off the bar.
 export function colorPanel(at, { kind, title, value, pick, live, drop }) {
   let edit = false, tab1 = kind === 'theme' ? tabTheme : tab; const box = h('div', { class: 'optsbox colors' }), go = k => { tab1 = k; kind === 'theme' ? tabTheme = k : tab = k; edit = false; draw(); };
@@ -34,18 +33,14 @@ export function colorPanel(at, { kind, title, value, pick, live, drop }) {
     return { row: h('div', { class: 'own' }, chips, h('label', null, 'HEX', code), keep), past, now, lately };
   }
   const body = {
-    set: () => {
-      const s = shown(), own = JSON.stringify(presets(kind)), row = kind === 'pen' || kind === 'marker' ? h('div', { class: 'seg sets', role: 'group', 'aria-label': 'ชุดสีที่มี' }, [{ id: '', name: 'ของฉัน' }, ...Goods.colors()].map(p => h('button', { type: 'button', 'aria-pressed': String((s?.id || '') === p.id), onclick: () => { showing[kind] = { id: p.id, own }; edit = false; draw(); } }, p.name)), h('button', { type: 'button', class: 'toshop', onclick: () => emit('shop', 'colors') }, icon('shop', 18), 'ร้านค้า')) : null;
-      if (s) return [row, h('div', { class: 'five' }, s[kind].map(c => dot(c))), drop ? h('button', { type: 'button', class: 'sec', onclick: drop }, 'เอาสีนี้ออกจากแถบ') : null];
-      const l = presets(kind); return [row, h('div', { class: 'five' }, l.map(c => dot(c, edit ? () => { if (l.length > 1) { save(l.filter(x => x !== c)); draw(); } } : undefined, edit)), edit ? null : btn('plus', 'เพิ่มสีเอง', () => go('wheel'), { class: 'dot more' })),
+    set: () => { const l = presets(kind); return [h('div', { class: 'five' }, l.map(c => dot(c, edit ? () => { if (l.length > 1) { save(l.filter(x => x !== c)); draw(); } } : undefined, edit)), edit ? null : btn('plus', 'เพิ่มสีเอง', () => go('wheel'), { class: 'dot more' })),
       edit ? h('button', { type: 'button', class: 'sec', onclick: () => { edit = false; save(null); draw(); } }, 'คืนชุดสีเดิม') : drop ? h('button', { type: 'button', class: 'sec', onclick: drop }, 'เอาสีนี้ออกจากแถบ') : null]; },
     wheel: () => { const o = own(c => w.set(c)), w = wheel(value || '#2447f9', { move: c => { o.now(c); live?.(c); }, done: c => { take(c); o.now(c); o.lately(); } }); return [w.el, o.row, o.past]; },
     grid: () => { const mark = c => grid.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === c))), o = own(mark), grid = h('div', { class: 'grid' }, GRID.map(c => h('button', { type: 'button', style: `background:${c}`, 'data-c': c, 'aria-label': 'สี ' + c, onclick: () => { take(c); mark(c); o.now(c); o.lately(); } }))); mark(value); return [grid, o.row, o.past]; },
     past: () => { const l = recent(); return l.length ? h('div', { class: 'five' }, l.map(c => dot(c))) : h('small', null, 'ยังไม่มีสีที่เคยเลือก'); },
   };
-  const shown = () => (kind === 'pen' || kind === 'marker') && showing[kind]?.own === JSON.stringify(presets(kind)) && Goods.colors().find(p => p.id === showing[kind].id) || null;
   function draw() {
-    box.replaceChildren(h('header', null, h('b', null, title), tab1 === 'set' && !shown() ? h('button', { type: 'button', class: 'sec', onclick: () => { edit = !edit; draw(); } }, edit ? 'เสร็จ' : 'แก้ไข') : ''), ...[body[tab1]()].flat().filter(Boolean),
+    box.replaceChildren(h('header', null, h('b', null, title), tab1 === 'set' ? h('button', { type: 'button', class: 'sec', onclick: () => { edit = !edit; draw(); } }, edit ? 'เสร็จ' : 'แก้ไข') : ''), ...[body[tab1]()].flat().filter(Boolean),
       h('div', { class: 'seg' }, [['set', 'ชุดสี'], ['wheel', 'วงล้อ'], ['grid', 'ตาราง'], ['past', 'ประวัติ']].map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(tab1 === k), onclick: () => go(k) }, t))));
   }
   draw(); popover(at, box);

@@ -7,13 +7,14 @@ import * as Fonts from './fonts.js';
 import * as Sync from './sync.js';
 import { presets } from './colors.js';
 import * as Goods from './goods.js';
+import { LOOKS } from './design.js';
 
 export const MODES = { all: 'ถามทุกครั้ง', key: 'เรื่องสำคัญ', none: 'ไม่ต้องถาม' };
 export const mode = () => S.settings.ai_ask in MODES ? S.settings.ai_ask : 'key';
 
 // ---------- which commands need a yes ----------
 export const LOOK = new Set(['update_settings', 'set_tool', 'set_colors']); // these are gathered on one card at the end of the answer
-const FREE = new Set(['get_state', 'get_settings', 'list_library', 'search', 'list_pages', 'read_page', 'read_pages', 'view_page', 'count_things', 'get_usage', 'check_update', 'list_fonts', 'list_elements', 'open_notebook', 'close_tab', 'show_library', 'go_to_page', 'select_items', 'set_zoom', 'show_panel', 'undo', 'redo', 'put_back', 'send_drawing', 'create_picture', 'export', 'import_files', 'sync_now', 'save_to_drive']); // reading and showing, and what has a window of its own
+const FREE = new Set(['get_state', 'get_settings', 'list_library', 'search', 'list_pages', 'read_page', 'read_pages', 'view_page', 'count_things', 'get_usage', 'check_update', 'list_fonts', 'list_elements', 'open_notebook', 'close_tab', 'show_library', 'go_to_page', 'select_items', 'set_zoom', 'show_panel', 'undo', 'redo', 'put_back', 'send_drawing', 'create_picture', 'find_pictures', 'export', 'import_files', 'sync_now', 'save_to_drive']); // reading and showing, and what has a window of its own
 const MANY = { books: 5, pages: 20 }; // from here on it is asked about even when the person wants no questions
 // Null: go on. 'look': show it on the card at the end. 'ask': wait for the person. group: the order it belongs to, whose own work the AI may mend.
 export function need(name, a, group) {
@@ -41,7 +42,7 @@ export function need(name, a, group) {
 const within = id => { const all = new Set([id]); for (let n = 0; n !== all.size;) { n = all.size; for (const x of S.folders.values()) if (all.has(x.parent)) all.add(x.id); } return [...S.notebooks.values()].filter(n => all.has(n.folder) && !n.trashed); };
 
 // ---------- how much one order may do ----------
-const TIMES = { sync_now: 3, save_to_drive: 3, check_update: 3, create_picture: 5, export: 10, import_files: 3, chats: 30 }, MOST = { pages: 300, books: 40 };
+const TIMES = { sync_now: 3, save_to_drive: 3, check_update: 3, create_picture: 5, find_pictures: 6, export: 10, import_files: 3, chats: 30 }, MOST = { pages: 300, books: 40 };
 export function limit(name, a, at) {
   const u = at.used ||= { pages: 0, books: 0 }, no = what => { throw new Error(`Limit for one order reached (${what}). Stop here, and tell the person what is done and what is left`); };
   if ((u[name] = (u[name] || 0) + 1) > (TIMES[name] || 400)) no(name); if (JSON.stringify(a).length > 1.5e6) throw new Error('That is too much for one command');
@@ -97,8 +98,8 @@ export function putBack({ id, times = 1, only } = {}) {
 const cut = (s, n = 90) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; }, names = (l, f, n = 6) => l.slice(0, n).map(f).join(', ') + (l.length > n ? ` และอีก ${l.length - n}` : '');
 const bookOf = id => [...S.notebooks.values()].find(n => n.pages.includes(id)), book = id => `“${cut(S.notebooks.get(id)?.name || 'สมุด', 50)}”`;
 export const pagesIn = ids => { const by = new Map(); for (const i of ids) { const n = bookOf(i); if (n) by.set(n, [...by.get(n) || [], n.pages.indexOf(i) + 1]); } return [...by].map(([n, l]) => `หน้า ${names(l.sort((a, b) => a - b), String, 12)} ของ “${cut(n.name, 50)}”`).join(' และ ') || 'หน้า'; };
-const SHOW = { light: 'สว่าง', dark: 'มืด', auto: 'อัตโนมัติ', draw: 'เขียน', scroll: 'เลื่อนหน้า', top: 'บน', left: 'ซ้าย', right: 'ขวา', center: 'กลาง', vertical: 'ขึ้นลง', horizontal: 'ซ้ายขวา', on: 'เปิด', off: 'ปิด', true: 'เปิด', false: 'ปิด', updated: 'แก้ล่าสุด', created: 'สร้างล่าสุด', name: 'ชื่อ', manual: 'จัดเอง', page: 'หน้าแรกของไฟล์', cover: 'ปกสี', grid: 'ปก', list: 'รายการ', stroke: 'ทั้งเส้น', part: 'เฉพาะส่วน', rect: 'สี่เหลี่ยม', ellipse: 'วงรี', triangle: 'สามเหลี่ยม', line: 'เส้นตรง', arrow: 'ลูกศร' }, show = v => SHOW[v] ?? (typeof v === 'number' ? String(Math.round(v * 10) / 10) : String(v ?? 'ไม่มี'));
-const SET = { theme: 'ความสว่าง', finger: 'นิ้วบนหน้ากระดาษ', bar: 'แถบเครื่องมือ', scroll: 'ทิศการเลื่อนหน้า', ai_side: 'แผง AI', ai_width: 'ความกว้างแผง AI', motion: 'แอนิเมชัน', sort: 'ลำดับในคลัง', covers: 'ปกสมุด' }, HOME = { accent: 'สีหลัก', side: 'สีแถบข้าง', page: 'สีพื้นหลัง', bg: 'ลายพื้นหลัง', font: 'ฟอนต์', round: 'ความมน', card: 'ขนาดปก', view: 'แสดงสมุดเป็น' }, KINDS = { pen: 'ปากกา', marker: 'ไฮไลต์', tape: 'เทป', theme: 'ธีม' };
+const SHOW = { light: 'สว่าง', dark: 'มืด', auto: 'อัตโนมัติ', draw: 'เขียน', scroll: 'เลื่อนหน้า', top: 'บน', left: 'ซ้าย', right: 'ขวา', center: 'กลาง', vertical: 'ขึ้นลง', horizontal: 'ซ้ายขวา', on: 'เปิด', off: 'ปิด', true: 'เปิด', false: 'ปิด', updated: 'แก้ล่าสุด', created: 'สร้างล่าสุด', name: 'ชื่อ', manual: 'จัดเอง', page: 'หน้าแรกของไฟล์', cover: 'ปกสี', grid: 'ปก', list: 'รายการ', stroke: 'ทั้งเส้น', part: 'เฉพาะส่วน', rect: 'สี่เหลี่ยม', ellipse: 'วงรี', triangle: 'สามเหลี่ยม', line: 'เส้นตรง', arrow: 'ลูกศร', short: 'สั้น', normal: 'พอดี', full: 'ละเอียด' }, show = v => SHOW[v] ?? (typeof v === 'number' ? String(Math.round(v * 10) / 10) : String(v ?? 'ไม่มี'));
+const SET = { theme: 'ความสว่าง', finger: 'นิ้วบนหน้ากระดาษ', bar: 'แถบเครื่องมือ', scroll: 'ทิศการเลื่อนหน้า', ai_side: 'แผง AI', ai_width: 'ความกว้างแผง AI', motion: 'แอนิเมชัน', sort: 'ลำดับในคลัง', covers: 'ปกสมุด', summary_look: 'หน้าตาสรุป', summary_length: 'ความยาวสรุป', summary_stickers: 'สติกเกอร์ในสรุป', summary_web: 'หารูปจากเน็ต', summary_rules: 'กฎการทำสรุป' }, HOME = { accent: 'สีหลัก', side: 'สีแถบข้าง', page: 'สีพื้นหลัง', bg: 'ลายพื้นหลัง', font: 'ฟอนต์', round: 'ความมน', card: 'ขนาดปก', view: 'แสดงสมุดเป็น' }, KINDS = { pen: 'ปากกา', marker: 'ไฮไลต์', tape: 'เทป', theme: 'ธีม' };
 const style = h => Looks.THEMES.find(t => t.id === h?.theme) || Looks.THEMES[0], homeSays = (k, v, h) => { v ??= { bg: style(h).bg, font: style(h).font, round: style(h).round, card: 'm', view: 'grid' }[k]; return (k === 'bg' ? Looks.PATTERNS : k === 'round' ? Looks.CORNERS : k === 'card' ? Looks.CARDS : SHOW)[v] || v || 'ตามธีม'; };
 // Rows of a card for a draft: { what, was, now }, each a word or a list of colours. Only what really changes.
 export function rows(d) {
@@ -107,6 +108,7 @@ export function rows(d) {
     const old = S.settings[k]; if (k.startsWith('colors_')) { const kind = k.slice(7), before = E.colorsOf(kind); add('แถบสี' + KINDS[kind], before, Array.isArray(v) && v.length ? v : { pen: E.COLORS.slice(0, 5), marker: E.MARKS, tape: E.TAPES }[kind], 'จุดสีบนแถบเครื่องมือ ข้างความหนาเส้น'); }
     else if (k.startsWith('presets_')) { const kind = k.slice(8); add('ชุดสี' + KINDS[kind], presets(kind), presets(kind, v), 'สีในหน้าต่างที่เปิดเมื่อแตะสีที่ใช้อยู่'); }
     else if (k === 'home') { const a = old || {}, b = v || {}, x = style(a), y = style(b); if (x !== y) out.push({ what: 'ธีม', was: x.name, now: y.name, wasColors: [x.l[1], x.l[4], x.l[0]], nowColors: [y.l[1], y.l[4], y.l[0]] }); for (const f of Object.keys(HOME)) if (['accent', 'side', 'page'].includes(f)) { if ((a[f] || '') !== (b[f] || '') && (x === y || b[f])) add(HOME[f], a[f] ? [a[f]] : 'ตามธีม', b[f] ? [b[f]] : 'ตามธีม'); } else if (x === y || b[f]) add(HOME[f], homeSays(f, a[f], a), homeSays(f, b[f], b)); }
+    else if (k === 'summary_look') add(SET[k], LOOKS[old]?.name || 'ให้ AI เลือก', LOOKS[v]?.name || 'ให้ AI เลือก'); else if (k === 'summary_rules') { const says = x => x ? x.replace(/\s*\n\s*/g, ' · ').slice(0, 160) : 'ไม่มี'; add(SET[k], says(old), says(v)); }
     else if (SET[k]) add(SET[k], show(old), show(v));
   }
   for (const [k, l] of Object.entries(d.sizes)) add(`ความหนา 3 ขนาดของ${k === 'pen' ? 'ปากกา' : E.TOOLS[k]}`, E.T.sizes[k].l.map(show).join(', '), l.map(show).join(', '));

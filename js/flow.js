@@ -19,7 +19,7 @@ export function parts(p) {
     const b = top[k], t = b.l.filter(o => isText(o.i)), wide = b.l.some(o => o.i.t === 'shape' && o.b.w > p.w * .8), after = head.length ? b.y - low(head.at(-1)) : 0, big = t.some(o => o.i.size >= 34);
     if (wide && b.y <= 75 || wide && !t.length && head.length && after < 20 || big && !title && b.y < 130 || title && t.length === 1 && b.l.length === 1 && t[0].i.size <= 25 && !t[0].i.b && after <= 8 || !k && b.y < 50 && t.length === 1 && top[1]?.y < 80 && top[1].l.every(o => o.i.t === 'shape' && o.b.w > p.w * .8)) { head.push(b); title ||= big; } else break;
   }
-  const inHead = new Set(head.flatMap(b => b.l)), main = rest.filter(o => !inHead.has(o)), mid = p.w / 2, two = p.w >= 1200 && main.length > 0 && !main.some(o => o.b.x < mid - 6 && o.b.x + o.b.w > mid + 6), left = Math.min(...main.map(o => o.b.x)), x = two ? 60 : left >= 36 && left <= 140 ? left : isRuled(p) ? 126 : 60, cw = two ? (p.w - 156) / 2 : p.w - x - Math.min(60, x);
+  const inHead = new Set(head.flatMap(b => b.l)), main = rest.filter(o => !inHead.has(o)), mid = p.w / 2, two = p.w >= 1200 && main.length > 0 && !main.some(o => o.b.x < mid - 6 && o.b.x + o.b.w > mid + 6), plainly = main.filter(o => o.i.pen !== 'marker'), left = Math.min(...(plainly.length ? plainly : main).map(o => o.b.x)), /* a highlighter begins a little before its words */ x = two ? 60 : left >= 36 && left <= 140 ? left : isRuled(p) ? 126 : 60, cw = two ? (p.w - 156) / 2 : p.w - x - Math.min(60, x);
   const start = head.length ? low(head.at(-1)) + (head.some(b => b.l.some(o => o.i.size >= 34)) ? 30 : GAP) : isRuled(p) ? 86 : 60, end = Math.min(p.h - (foot.length ? 70 : 60), ...foot.filter(o => o.b.y > p.h * .8).map(o => o.b.y - 10));
   const cols = (two ? [main.filter(o => o.b.x < mid), main.filter(o => o.b.x >= mid)] : [main]).map((l, c) => { const blocks = blocksOf(bandsOf(l), body); return { p, x: x + c * (cw + 36), w: cw, top: blocks[0] && blocks[0].y < start + 60 ? Math.min(blocks[0].y, start) : start, end, blocks }; });
   return { p, head, foot, cols, body };
@@ -86,17 +86,18 @@ function put(B, s, w, y, k = 1) { // sets a piece down in column s at height y
 const gapOf = w => w.b ? Math.min(w.gap || GAP, w.most || LOOSE) : GAP;
 // Everything in list below each other from y. Null when it does not fit. k: all of it smaller.
 function stack(s, list, y, k = 1) { const at = []; let e = y; list.forEach((w, j) => { if (j) e += Math.max(20, gapOf(w) * k); if (w.b) e = w.now.y + snap(s, e - w.now.y); at.push(e); e += w.now.h * k; }); return e <= s.end + 1 ? at : null; }
+const sit = (s, u, y) => u.grid && isRuled(s.p) ? 96.2 + Math.ceil((y - 96.2) / LINE - .02) * LINE : y; // where a unit whose words stand on the lines may begin
 const draws = (l, f) => l.forEach(w => { w.now = w.draw(f); w.h = w.now.h; });
 // Puts units into column si between its blocks, before number k.
 export function insert(B, si, k, units, { keep = false, y: from } = {}) {
   const s = B.slots[si], before = s.blocks.slice(0, k).map(b => piece(b, s)), after = s.blocks.slice(k).map(b => piece(b, s)), y0 = from ?? (before.length ? low(before.at(-1).b) + GAP : s.top); draws([...before, ...after], 1); if (after[0]) after[0].gap = Math.max(GAP, after[0].gap);
   const small = !isRuled(s.p) && ![...before, ...after].some(w => itemsOf(w.b).some(i => i.t === 'stroke' && i.pen !== 'marker')), pics = units.some(u => u.pic), tries = [[1, 1], ...(pics ? [[.9, 1], [.8, 1], [.7, 1]] : []), ...(small ? pics ? [[.8, .95], [.7, .92]] : [[1, .94]] : []), ...(keep ? [...(pics ? [[.6, 1], [.5, 1]] : []), ...(small || !isRuled(s.p) ? (pics ? [[.7, .87], [.6, .85], [.55, .8], [.5, .75], [.45, .7]] : [[1, .88], [1, .82], [1, .76], [1, .7]]) : [])] : [])];
   for (const [f, z] of tries) {
-    draws(units, f); let need = sum(units.map(u => u.h + GAP));
+    draws(units, f); const need = units.reduce((y, u) => sit(s, u, y) + u.h + GAP, y0) - y0;
     if (z === 1) {
       const d = after.length ? y0 + need - after[0].b.y : 0, lowEnd = after.length ? low(after.at(-1).b) + snap(s, Math.max(0, d)) : y0 + need - GAP;
-      if (lowEnd <= Math.max(s.end, after.length && d <= 0 ? lowEnd : 0) + 1) { let y = y0; for (const u of units) y = put(B, s, u, y) + GAP; if (d > 0) after.forEach(w => put(B, s, w, w.b.y + d)); return { size: f }; }
-      const at = after.length && stack(s, after, y0 + need); if (at) { let y = y0; for (const u of units) y = put(B, s, u, y) + GAP; after.forEach((w, j) => put(B, s, w, at[j])); return { size: f }; } continue;
+      if (lowEnd <= Math.max(s.end, after.length && d <= 0 ? lowEnd : 0) + 1) { let y = y0; for (const u of units) y = put(B, s, u, sit(s, u, y)) + GAP; if (d > 0) after.forEach(w => put(B, s, w, w.b.y + d)); return { size: f }; }
+      const at = after.length && stack(s, after, y0 + need); if (at) { let y = y0; for (const u of units) y = put(B, s, u, sit(s, u, y)) + GAP; after.forEach((w, j) => put(B, s, w, at[j])); return { size: f }; } continue;
     }
     const all = [...before, ...units, ...after], at = stack(s, all, before.length ? before[0].b.y : y0, z); if (at) { all.forEach((w, j) => put(B, s, w, at[j], z)); return { size: f * z, all: z }; }
   }
@@ -109,7 +110,7 @@ const joined = (a, c) => !!c && [a, c].some((z, k) => z.l.some(({ i, b }) => i.t
 function pour(B, si, list, y) {
   const s = B.slots[si]; let first = true, j = 0;
   for (; j < list.length; j++) {
-    const w = list[j]; w.now ||= w.draw(1); const next = list[j + 1], at = first ? y : y + gapOf(w), room = s.end - at, need = w.now.h + (w.only && next ? GAP + Math.min(150, (next.now ||= next.draw(1)).h) : 0); // a heading never stays behind alone
+    const w = list[j]; w.now ||= w.draw(1); const next = list[j + 1], at = sit(s, w, first ? y : y + gapOf(w)), room = s.end - at, need = w.now.h + (w.only && next ? GAP + Math.min(150, (next.now ||= next.draw(1)).h) : 0); // a heading never stays behind alone
     if (need <= room + 1) { y = put(B, s, w, at); first = false; continue; }
     const cut = w.b && w.b.bands.length > 1 && room > 200 && w.b.h > (s.end - s.top) * .25 && w.b.bands.findLastIndex((z, n) => low(z) - w.b.y <= room && (w.b.h > s.end - s.top || !joined(z, w.b.bands[n + 1]))), solo = w.b?.size ? 1 + w.b.bands.slice(1).findIndex(z => !z.l.every(e => e.i.t === 'shape' && e.b.h < 12)) : 0;
     if (cut !== false && cut >= Math.max(1, solo) && cut < w.b.bands.length - 1) { const [a, c] = split(w.b, cut), A = { ...piece(a, w.from), gap: w.gap }; draws([A], 1); put(B, s, A, at); list = [...list.slice(0, j), null, piece(c, w.from), ...list.slice(j + 1)]; j++; break; }
