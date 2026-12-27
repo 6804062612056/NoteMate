@@ -1,5 +1,5 @@
 // Screens: library, editor chrome, wiring.
-import { S, app, on, emit, put, boot, flush, saving, canUndo, canRedo, saveSettings, localBooks, moveLocal, resend } from './store.js';
+import { S, app, on, emit, put, boot, flush, saving, canUndo, canRedo, saveSettings, localBooks, moveLocal, resend, hasAsset, getAsset } from './store.js';
 import * as E from './editor.js';
 import * as K from './ink.js';
 import * as Fonts from './fonts.js';
@@ -57,7 +57,7 @@ function startDrive() {
   if (!Sync.account() || saving.temp) return;
   on('change', ({ kind, id }) => { if (kind === 'notebooks') { if (S.notebooks.has(id)) Drive.touched(id); else { Drive.dropped(id); Talks.dropBook(id); } } else if (kind === 'pages') Drive.touched(S.pages.get(id)?.nb); else if (kind === 'recs') Drive.touched(S.recs.get(id)?.nb); });
   Drive.begin({
-    books: () => [...S.notebooks.values()].filter(n => !n.trashed).map(n => n.id), name: id => { const n = S.notebooks.get(id); return n && !n.trashed ? n.name : null; }, state: id => { const n = S.notebooks.get(id); return !n ? 'gone' : n.trashed ? 'trash' : 'live'; }, used: F.usedFiles, files: F.filesOfBook, resend: async ids => { await resend(ids); Sync.retryFiles(); }, lost, before: async () => { await flush(); await Sync.now(); }, note: id => F.backup([id], false, true),
+    books: () => [...S.notebooks.values()].filter(n => !n.trashed).map(n => n.id), name: id => { const n = S.notebooks.get(id); return n && !n.trashed ? n.name : null; }, state: id => { const n = S.notebooks.get(id); return !n ? 'gone' : n.trashed ? 'trash' : 'live'; }, used: F.usedFiles, files: F.filesOfBook, resend: async ids => { for (const id of ids) if (!await hasAsset(id)) await getAsset(id).catch(e => console.warn('file', id, e.message)); await resend(ids); await Sync.retryFiles(); }, lost, before: async () => { await flush(); await Sync.now(); }, note: id => F.backup([id], false, true),
     status: () => { const e = $('#drive-say'), r = $('#redrive'); if (e) e.textContent = driveText(); if (r) r.hidden = Drive.status.state !== 'expired'; },
   });
   addEventListener('online', Drive.back); document.addEventListener('visibilitychange', () => document.hidden || Drive.back()); on('nav', () => app.view === 'library' && Drive.back());
@@ -83,8 +83,8 @@ function prefs(first) {
     look: ['shape', 'ธีมและหน้าตา', () => lookForm(one, wide, pickOne)],
     write: ['ball', 'การเขียน', () => [group('นิ้วและปากกา', one('นิ้วบนหน้ากระดาษ', 'อัตโนมัติ คือเขียนได้จนกว่าจะใช้ Apple Pencil', pickOne('finger', [['auto', 'อัตโนมัติ'], ['draw', 'เขียน'], ['scroll', 'เลื่อนหน้า']]))),
       group('หน้า', wide('แถบเครื่องมือ', null, pickOne('bar', [['top', 'บน'], ['left', 'ซ้าย'], ['right', 'ขวา']], undefined, scene(v => Shot.barShot(v, shade())))), one('เลื่อนหน้า', null, pickOne('scroll', [['vertical', 'ขึ้นลง'], ['horizontal', 'ซ้ายขวา']])))]],
-    data: ['down', 'ข้อมูล', () => [group(null, one('ที่เก็บสมุด', saving.where || 'หน้านี้เท่านั้น'), one('สำรองทุกเล่ม', 'ได้ไฟล์เดียวที่นำกลับเข้ามาได้ ไม่มี API key อยู่ในไฟล์', h('button', { type: 'button', class: 'sec', onclick: () => go('export', { format: 'backup', all: true }) }, 'บันทึกไฟล์')), one('รุ่นของแอป', VERSION, versionRow()))]],
-    news: ['star', 'มีอะไรใหม่', () => NEWS.map((x, i) => h('details', { class: 'news', open: !i }, h('summary', null, h('b', null, 'รุ่น ' + x.v), h('small', null, x.with ? `รวม ${x.with} · ` : '', new Date(x.d + 'T12:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }))), [['add', 'ใหม่'], ['fix', 'แก้บั๊ก']].map(([k, t]) => x[k] && [h('h4', { class: k }, t), h('ul', null, x[k].map(s => h('li', null, s)))])))],
+    data: ['down', 'ข้อมูล', () => [group(null, one('ที่เก็บสมุด', saving.where || 'หน้านี้เท่านั้น'), one('สำรองทุกเล่ม', 'ได้ไฟล์เดียวที่นำกลับเข้ามาได้', h('button', { type: 'button', class: 'sec', onclick: () => go('export', { format: 'backup', all: true }) }, 'บันทึกไฟล์')), one('เวอร์ชันของแอป', VERSION, versionRow()))]],
+    news: ['star', 'มีอะไรใหม่', () => NEWS.map((x, i) => h('details', { class: 'news', open: !i }, h('summary', null, h('b', null, 'เวอร์ชัน ' + x.v), h('small', null, x.with ? `รวม ${x.with} · ` : '', new Date(x.d + 'T12:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }))), [['add', 'ใหม่'], ['fix', 'แก้บั๊ก']].map(([k, t]) => x[k] && [h('h4', { class: k }, t), h('ul', null, x[k].map(s => h('li', null, s)))])))],
   };
   if (typeof first === 'string') tab = first; if (!parts[tab]) tab = 'write'; const pane = h('div', { class: 'pane' }), nav = h('nav', { 'aria-label': 'หมวดการตั้งค่า' }), live = h('div', { class: 'livehome', inert: true, 'aria-hidden': 'true' }), room = h('main', null, live, pane);
   const show = () => { live.hidden = tab !== 'look'; live.hidden ? live.replaceChildren() : Home.sample(live); }; // the library in small stays in sight while its look is changed
@@ -206,7 +206,7 @@ async function start() {
   Home.wire(); Pages.mount($('#pages')); for (const ev of ['pointerdown', 'mousedown']) $('#rail').addEventListener(ev, e => { if (E.editing() && e.target.closest('.quick,[data-t=text]')) e.preventDefault(); }); // the box being typed in keeps the keyboard
   const act = { back: () => library(), 'tab-add': () => library(), search: e => findIn(e.currentTarget), undo: () => go('undo'), redo: () => go('redo'), add: e => Pages.addMenu(e.currentTarget), mark: () => go('update_page', { bookmark: !E.curPage().mark }), more: e => moreMenu(e.currentTarget), list: () => Pages.toggle(), zoom: () => go('set_zoom', { fit: E.view.fit ? 'width' : 'page' }), prev: () => go('go_to_page', { page: Math.max(1, app.page) }), next: () => go('go_to_page', { page: app.page + 2 }) };
   for (const k in act) $('#' + k).onclick = act[k]; for (const b of document.querySelectorAll('.ask-claude')) b.onclick = () => AI.toggle();
-  try { const was = localStorage.cn_seen; localStorage.cn_seen = VERSION; if (was !== VERSION && (was || localStorage.cn_tools)) setTimeout(() => toast(`อัปเดตเป็นรุ่น ${VERSION} แล้ว ดู "มีอะไรใหม่" ได้ในตั้งค่า`), 1500); } catch { }
+  try { const was = localStorage.cn_seen; localStorage.cn_seen = VERSION; if (was !== VERSION && (was || localStorage.cn_tools)) setTimeout(() => toast(`อัปเดตเป็นเวอร์ชัน ${VERSION} แล้ว ดู "มีอะไรใหม่" ได้ในตั้งค่า`), 1500); } catch { }
   ext.version = VERSION; ext.update = async () => { if (swap) return true; if (!seek) throw new Error('Updates cannot be checked here'); return !!await seek(); };
   ext.panel = (panel, t, open) => { if (panel === 'pages') Pages.toggle(open); else if (panel === 'chat') { if (app.view !== 'editor') throw new Error('The chat panel is only beside an open notebook'); AI.toggle(open); } else if (document.querySelector('dialog[open]')) return; else if (panel === 'usage' && !AI.hosted) usage(); else prefs({ account: 'me', ai: 'ai', writing: 'write', look: 'look', data: 'data', news: 'news' }[t] || 'write'); };
   E.mount($('#desk')); AI.mount($('#claude')); look();
@@ -234,8 +234,8 @@ let swap = null, seek = null; // swap: opens the new version that is ready. seek
 function versionRow() {
   const b = h('button', { type: 'button', class: 'sec', onclick: async () => {
     if (swap) return swap(); if (!seek) return location.reload(); b.disabled = true; b.textContent = 'กำลังเช็ก';
-    let found = null; try { found = await seek(); } catch { } b.disabled = false; b.textContent = swap ? 'เปิดรุ่นใหม่' : 'เช็กรุ่นใหม่'; if (!swap) toast(found === null ? 'เช็กไม่ได้ ลองใหม่เมื่อมีอินเทอร์เน็ต' : found ? 'กำลังโหลดรุ่นใหม่ ลองกดอีกครั้ง' : 'เป็นรุ่นล่าสุดแล้ว');
-  } }, swap ? 'เปิดรุ่นใหม่' : 'เช็กรุ่นใหม่'); return b;
+    let found = null; try { found = await seek(); } catch { } b.disabled = false; b.textContent = swap ? 'เปิดเวอร์ชันใหม่' : 'เช็กเวอร์ชันใหม่'; if (!swap) toast(found === null ? 'เช็กไม่ได้ ลองใหม่เมื่อมีอินเทอร์เน็ต' : found ? 'กำลังโหลดเวอร์ชันใหม่ ลองกดอีกครั้ง' : 'เป็นเวอร์ชันล่าสุดแล้ว');
+  } }, swap ? 'เปิดเวอร์ชันใหม่' : 'เช็กเวอร์ชันใหม่'); return b;
 }
 // Only after start(): a reload while a sign-in is being finished would lose it. (#sw turns this on for tests on localhost.)
 start().finally(() => { if (!window.claude?.use && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hash === '#sw')) installed(); });

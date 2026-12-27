@@ -82,7 +82,8 @@ export async function getAsset(id) { const [f] = await list({ nmAsset: id }); re
 // ---------- notebooks ----------
 export function begin(h) {
   hooks = h; if (!on()) return say('off');
-  keep(o => { delete o.binned; }); if (mine().all) keep(o => { for (const b of h.books()) o.todo[b] ||= 1; delete o.all; });
+  // form 2: the copies no longer hold the pictures, so all of them are made once more
+  keep(o => { delete o.binned; if (o.form !== 2) { o.form = 2; o.all = true; } }); if (mine().all) keep(o => { for (const b of h.books()) o.todo[b] ||= 1; delete o.all; });
   if (!can()) return say('expired'); say('wait'); plan(4000);
 }
 export const rescan = () => keep(o => { o.all = true; }); // look at every notebook when the app opens next
@@ -119,7 +120,7 @@ async function thrown() {
   if (lost.size) hooks.lost(lost); keep(o => { o.seen = seen; });
   return l.filter(f => !f.trashed && f.appProperties.nmKind === 'files').map(f => f.id);
 }
-// Sends pictures and PDFs again that a notebook needs, that are not in Drive, and that this device still has. Every notebook is looked at once, then whenever it
+// Sends pictures and PDFs again that a notebook needs, that are not in Drive, and that this device still has or can get from where older versions kept them. Every notebook is looked at once, then whenever it
 // changed, and all of them again when the folder is another one than before, because the old one was thrown away.
 async function mend(dirs) {
   const key = dirs.sort().join(), was = mine()?.whole, done = was?.key === key ? was.done : {}, todo = mine()?.todo || {}, books = hooks.books().filter(b => !done[b] || todo[b]); if (!books.length) return;

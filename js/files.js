@@ -1,5 +1,5 @@
 // PDF and image import, PDF/PNG export, backup files.
-import { S, putAsset, getAsset, putAudio, getAudio, loadImage, ensure, uid, tx, put, markLoaded, packPage, unpackPage } from './store.js';
+import { S, putAsset, getAsset, hasAsset, putAudio, getAudio, loadImage, ensure, uid, tx, put, markLoaded, packPage, unpackPage } from './store.js';
 import * as K from './ink.js';
 import * as Fonts from './fonts.js';
 import { isPdf, fileOf, openPdf, sizeOf } from './pdfs.js';
@@ -60,12 +60,13 @@ export async function usedFiles() { // null when a page is missing here, so that
   const out = new Set(); for (const n of [...S.notebooks.values()]) { await ensure(n.id); if (!filesOf(n, out)) return null; }
   for (const e of S.elems.values()) for (const i of e.items) if (i.src) out.add(fileOf(i.src)); return out;
 }
-// light: for the copy in Drive. PDFs are there already as files of their own, so the copy names them instead of holding them.
+// light: for the copy in Drive. Pictures and PDFs are there already as files of their own, so the copy names them instead of holding them.
+// A picture that is nowhere to be found stops the copy: the one in Drive now may be from an older version and hold the only picture left.
 export async function backup(ids, all, light) {
   const nbs = ids.map(i => S.notebooks.get(i)), out = { app: 'notemate', v: 1, folders: [...S.folders.values()], notebooks: nbs, pages: [], assets: {}, names: {}, files: [], recs: [], decks: all ? [...S.decks.values()] : [], elems: all ? [...S.elems.values()] : [] };
   for (const r of S.recs.values()) if (ids.includes(r.nb)) { const b = await getAudio(r.src).catch(() => null); if (b) out.recs.push({ ...r, audio: await b64(b) }); }
   for (const e of out.elems) for (const i of e.items) if (i.src && !out.assets[i.src]) out.assets[i.src] = await b64(await getAsset(i.src));
-  for (const n of nbs) { await ensure(n.id); for (const id of n.pages) { const p = S.pages.get(id); if (!p) continue; out.pages.push(packPage(p)); for (const a of [p.bg, ...p.items.map(i => i.src)]) { const f = a && fileOf(a); if (!f || out.assets[f] || out.files.includes(f)) continue; if (light && isPdf(a)) { out.files.push(f); continue; } const b = await getAsset(f); if (b.name) out.names[f] = b.name; out.assets[f] = await b64(b); } } }
+  for (const n of nbs) { await ensure(n.id); for (const id of n.pages) { const p = S.pages.get(id); if (!p) continue; out.pages.push(packPage(p)); for (const a of [p.bg, ...p.items.map(i => i.src)]) { const f = a && fileOf(a); if (!f || out.assets[f] || out.files.includes(f)) continue; if (light) { if (!isPdf(a) && !await hasAsset(f)) await getAsset(f); out.files.push(f); continue; } const b = await getAsset(f); if (b.name) out.names[f] = b.name; out.assets[f] = await b64(b); } } }
   return new Blob([JSON.stringify(out)], { type: 'application/json' });
 }
 export async function restore(file) {

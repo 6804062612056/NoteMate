@@ -71,13 +71,17 @@ export function sheet(cls, title, fill) {
 }
 export async function askText(title, value = '', label = 'ชื่อ') { const i = h('input', { id: 'ask-text', value, maxlength: '120', autocomplete: 'off' }); if (!touchy()) setTimeout(() => i.select(), 50); return await dialog(title, h('label', null, label, i), [['ยกเลิก', null], ['ตกลง', true]]) ? i.value.trim() : null; }
 export const confirmBox = (title, text, yes = 'ลบถาวร') => dialog(title, h('p', null, text), [['ยกเลิก', false], [yes, true, 'danger']]);
-let choosing = false;
+// An iPad puts its menu of photos, camera and files where the finger was, and drops it again when the keyboard is on its way out: the page slides down and the menu goes with it. So the keyboard goes first, and the menu waits until all is still. The iPad says "gone" when the keyboard starts to leave, hence the pause after it.
+let choosing = false, wrote = -1e9; const field = n => n?.matches?.('input:not([type=file]),textarea,[contenteditable]'), v = window.visualViewport, keysUp = () => !!v && document.documentElement.clientHeight - v.height * v.scale > 40;
+document.addEventListener('focusout', e => { if (field(e.target)) wrote = performance.now(); }, true);
 export const pick = (accept, multiple) => new Promise(ok => {
-  if (choosing) return ok([]); const i = h('input', { type: 'file', accept, multiple, style: 'display:none' }); document.body.append(i); i.onchange = () => { ok([...i.files]); i.remove(); }; i.oncancel = () => { ok([]); i.remove(); };
-  const at = document.activeElement; if (!navigator.maxTouchPoints || !at?.matches('input,textarea,[contenteditable]')) return i.click();
-  // An iPad puts its menu where the finger was, then closes the keyboard; the page slides down and the menu goes away with it. So the keyboard goes first. Safari allows the click up to a second after the tap, from timers set in the tap itself.
-  const v = window.visualViewport, up = () => v && document.documentElement.clientHeight - v.height * v.scale > 40; let open = false; choosing = true; at.blur();
-  for (const ms of [350, 500, 650, 800, 900]) setTimeout(() => { if (open || ms < 900 && up()) return; open = true; choosing = false; i.click(); }, ms);
+  if (choosing) return ok([]); const i = h('input', { type: 'file', accept, multiple, style: 'display:none' }), done = l => { ok(l); i.remove(); }; let wait = false, at = 0; document.body.append(i);
+  const show = () => { choosing = false; at = performance.now(); try { i.showPicker(); } catch { i.click(); } }; // showPicker may come up to five seconds after the tap, click() only one
+  i.onchange = () => done([...i.files]);
+  i.oncancel = async () => { if (!wait || performance.now() - at > 600) return done([]); wait = false; const what = accept === 'image/*' ? 'เลือกรูป' : 'เลือกไฟล์'; await dialog(what, h('p', null, 'แตะปุ่มด้านล่างเพื่อเปิดรายการ'), [['ยกเลิก', null], [what, true]]) ? show() : done([]); }; // nobody is that fast: the iPad closed it
+  const f = document.activeElement; wait = keysUp() || touchy() && (field(f) || performance.now() - wrote < 1000); if (!wait) return show();
+  choosing = true; if (field(f)) f.blur(); const from = performance.now(); let still = from;
+  const look = () => { const now = performance.now(); if (keysUp()) still = now; if (now - still >= 600 || now - from > 2500) show(); else setTimeout(look, 50); }; look();
 });
 // A browser opens the list of files only after a tap, so the AI asks for one with this window.
 export const askFiles = pages => new Promise(ok => { const d = dialog(pages ? 'เพิ่มหน้าจากไฟล์' : 'นำเข้าไฟล์', h('div', { class: 'askfiles' }, h('p', null, pages ? 'เลือกรูปหรือ PDF ที่จะเพิ่มเป็นหน้าของสมุดนี้' : 'เลือก PDF รูป หรือไฟล์สำรอง'), h('input', { type: 'file', multiple: true, accept: pages ? 'image/*,application/pdf,.pdf' : 'application/pdf,image/*,.json,application/json,.notemate,application/octet-stream', 'aria-label': 'เลือกไฟล์' })), [['ยกเลิก', null], ['นำเข้า', true]]), i = [...document.querySelectorAll('.askfiles input')].at(-1); d.then(v => ok(v ? [...i.files] : [])); });

@@ -78,7 +78,7 @@ export function page(AIS, label) { // AIS and label: names of the services and t
     if (redraw === draw && box.dataset.on && !box.isConnected) { redraw = null; return; }
     const every = rows(), months = [...new Set(every.map(r => r.month))].sort().reverse(); if (!months.includes(period)) period = '';
     const l = every.filter(r => !period || r.month === period), t = sum(l), services = by(l, r => r.service), places = by(l, view === 'folder' ? placeOf : bookOf), shown = more ? places : places.slice(0, 8);
-    if (!l.length) return box.replaceChildren(group(null, h('div', { class: 'line' }, h('span', { class: 'what' }, 'ยังไม่มียอดให้ดู', h('small', null, 'แอปเริ่มนับตั้งแต่รุ่น 1.30 ถาม AI ในสมุดสักครั้ง แล้วยอดจะขึ้นที่นี่')))));
+    if (!l.length) return box.replaceChildren(group(null, h('div', { class: 'line' }, h('span', { class: 'what' }, 'ยังไม่มียอดให้ดู', h('small', null, 'แอปเริ่มนับตั้งแต่เวอร์ชัน 1.30 ถาม AI ในสมุดสักครั้ง แล้วยอดจะขึ้นที่นี่')))));
     const at = document.activeElement?.id;
     box.replaceChildren(
       h('div', { class: 'ut' }, h('div', null, h('small', null, 'ค่าใช้จ่ายโดยประมาณ'), h('strong', null, l.every(r => r.free) ? 'ไม่ทราบราคา' : baht(t[5])), h('small', null, l.every(r => r.free) ? '' : dollars(t[5]) + (l.some(r => r.free) ? ' ไม่รวมโมเดลที่ไม่ทราบราคา' : ''))),
@@ -91,8 +91,8 @@ export function page(AIS, label) { // AIS and label: names of the services and t
         shown.map(p => row('p:' + p.k, nameOf(p.k), p, all(places[0].n), parts(p), table('เจ้า', parts(p).map(s => cells(name(s.k), s))))),
         places.length > 8 && h('button', { type: 'button', class: 'umore', onclick: () => { more = !more; draw(); } }, more ? 'ย่อรายการ' : `ดูทั้งหมด ${places.length} รายการ`)),
       h('details', { class: 'group up', open: opened.has('prices'), ontoggle: e => { e.target.open ? opened.add('prices') : opened.delete('prices'); } }, h('summary', null, 'ราคาที่ใช้คิด'), h('div', { class: 'tbl' }, h('table', null, h('thead', null, h('tr', null, ['ดอลลาร์ต่อล้านโทเคน', 'ส่งเข้า', 'อ่านจากแคช', 'ตอบกลับ'].map(x => h('th', { scope: 'col' }, x)))), h('tbody', null, order.filter(s => s !== 'openrouter').flatMap(s => Object.keys(AIS[s].pick).map(m => [label(s, m), priceOf(m)?.[1]])).filter(x => x[1]).map(([m, p]) => h('tr', null, h('th', { scope: 'row' }, m), [p[0], p[2], p[3]].map(v => h('td', null, String(v))))))))),
-      h('small', null, `ราคาคิดคร่าว ๆ จากราคาหน้าเว็บของแต่ละเจ้า ณ 27 ธ.ค. 2569 ที่ ${BAHT} บาทต่อดอลลาร์ โดยคิดส่วนที่อ่านจากแคชในราคาที่ถูกกว่า ยอดก่อนรุ่น 2.0 ประมาณย้อนหลังให้ ถ้าใช้โควตาฟรีของ Gemini จะไม่เสียเงินจริง ยอดที่คิดเงินจริงให้ดูที่เว็บของแต่ละเจ้า`),
-      h('small', null, 'เริ่มนับตั้งแต่รุ่น 1.30 รวมทุกเครื่องที่ใช้บัญชีนี้ ส่วนที่มาจากแคชรวมอยู่ในยอดส่งเข้าแล้ว คำตอบที่กดหยุดกลางคันอาจนับไม่ครบ'));
+      h('small', null, `ราคาคิดคร่าว ๆ จากราคาหน้าเว็บของแต่ละเจ้า ณ 27 ธ.ค. 2569 ที่ ${BAHT} บาทต่อดอลลาร์ โดยคิดส่วนที่อ่านจากแคชในราคาที่ถูกกว่า ยอดก่อนเวอร์ชัน 2.0 ประมาณย้อนหลังให้ ถ้าใช้โควตาฟรีของ Gemini จะไม่เสียเงินจริง ยอดที่คิดเงินจริงให้ดูที่เว็บของแต่ละเจ้า`),
+      h('small', null, 'เริ่มนับตั้งแต่เวอร์ชัน 1.30 รวมทุกเครื่องที่ใช้บัญชีนี้ ส่วนที่มาจากแคชรวมอยู่ในยอดส่งเข้าแล้ว คำตอบที่กดหยุดกลางคันอาจนับไม่ครบ'));
     if (at?.startsWith('usage-')) box.querySelector('#' + at)?.focus();
   };
   redraw = draw; draw(); requestAnimationFrame(() => { box.dataset.on = 1; }); return box;
