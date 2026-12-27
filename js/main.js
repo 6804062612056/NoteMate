@@ -39,7 +39,7 @@ function accountForm() {
     me && driveForm()];
 }
 const driveText = () => { const n = Drive.status.left, k = Sync.status.files, w = [k && `เหลือ ${k} ไฟล์`, n && `เหลือ ${n} เล่ม`].filter(Boolean).join(' '); return ({ off: 'เก็บรูป PDF และไฟล์สำรองของทุกสมุดไว้ใน Drive ของคุณเอง', wait: `จะส่งหลังหยุดเขียน 30 วินาที ${w}`, busy: `กำลังส่ง ${w}`, ok: k ? `กำลังส่ง ${w}` : 'ทุกสมุดอยู่ใน Drive แล้ว', expired: `Google ให้สิทธิ์ครั้งละราว 1 ชั่วโมง กดเชื่อมใหม่เพื่อส่งต่อ ${w}`, scope: 'ยังไม่ได้รับอนุญาต กดเชื่อมใหม่แล้วติ๊กช่อง Google Drive', noapi: 'โปรเจกต์ Google Cloud ยังไม่ได้เปิด Google Drive API', quota: 'พื้นที่ใน Google Drive เต็ม', offline: 'ออฟไลน์ จะส่งเมื่อมีเน็ต', error: 'ส่งไม่สำเร็จ จะลองใหม่เอง' })[Drive.status.state].trim(); };
-const linkDrive = async () => { E.commitText(); await flush(); Sync.signIn(true).catch(e => toast(e.message)); };
+const linkDrive = async () => { E.commitText(); Sync.signIn(true, flush()).catch(e => toast(e.message)); };
 on('linkdrive', linkDrive); on('shop', tab => { closePop(); Shop.open(tab).then(() => $('.sheet.prefs[open]')?.redraw?.()); });
 function driveForm() {
   const b = (t, f, c = 'sec') => h('button', { type: 'button', class: c, onclick: f }, t), l = (t, hint, c) => h('div', { class: 'line' }, h('span', { class: 'what' }, t, hint), c), off = !Drive.on(), stale = ['expired', 'scope'].includes(Drive.status.state);

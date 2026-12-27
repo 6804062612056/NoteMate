@@ -30,7 +30,7 @@ async function test() { // Google lets people sign in without ticking the Drive 
 }
 async function press(e) {
   const b = e.currentTarget; if (['noapi', 'error'].includes(shown)) { trouble = ''; return look(); }
-  b.disabled = true; try { await flush(); await Sync.signIn(shown === 'drive'); setTimeout(() => { b.disabled = false; }, 3000); } catch (x) { said = x.message; shown = ''; look(); }
+  b.disabled = true; try { await Sync.signIn(shown === 'drive', flush()); setTimeout(() => { b.disabled = false; }, 3000); } catch (x) { said = x.message; shown = ''; look(); }
 }
 function look() {
   const w = why(); if (w === shown && !!w === !!box) return;
