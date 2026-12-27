@@ -246,7 +246,7 @@ export const C = {
     if (a.reset) { saveSettings({ ['colors_' + a.kind]: null }); return { colors: E.colorsOf(a.kind) }; } const l = [...new Set((a.colors || []).map(c => col(c, null)?.toLowerCase()))]; if (l.includes(undefined)) throw new Error('Colours must look like #rrggbb'); if (l.length < 3 || l.length > 12) throw new Error('Give 3 to 12 different colours');
     saveSettings({ ['colors_' + a.kind]: l }); return { colors: l };
   }],
-  set_zoom: ['ซูม', 'Zoom the page; 0 fits the page width.', ob({ zoom: num('0.2 to 6, or 0') }, ['zoom']), a => { nbk(); a.zoom ? E.zoomAt(a.zoom) : E.fit(); return { ok: true }; }],
+  set_zoom: ['ซูม', 'Zoom the page; 0 is the zoom it opens at, with the whole page in view.', ob({ zoom: num('0.2 to 6, or 0'), fit: en(['page', 'width'], 'Instead of zoom') }), a => { nbk(); if (!a.fit && a.zoom == null) throw new Error('Give zoom or fit'); a.zoom && !a.fit ? E.zoomAt(a.zoom) : E.fit(a.fit === 'width'); return { ok: true }; }],
   undo: ['ย้อนกลับ', 'Undo the last change, or several. Everything the AI did for one message counts as one change.', ob({ times: num('How many changes, default 1') }), a => { const l = []; for (let n = lim(a.times, 1, 50, 1); n >= 1; n--) { const t = undo(); if (!t) break; l.push(t); } return { undone: l }; }],
   redo: ['ทำซ้ำ', 'Redo the last undone change, or several.', ob({ times: num('How many changes, default 1') }), a => { const l = []; for (let n = lim(a.times, 1, 50, 1); n >= 1; n--) { const t = redo(); if (!t) break; l.push(t); } return { redone: l }; }],
   export: ['ส่งออก', 'Save a notebook as PDF or a backup file, or a page as PNG. The person confirms the download.', ob({ format: en(['pdf', 'png', 'backup'], 'Format'), notebook_id: NB, page_id: PG, page_ids: arr({ type: 'string' }, 'Only these pages in the PDF'), all: bool('Backup of every notebook') }, ['format']), async (a, x) => {
@@ -318,22 +318,24 @@ export function setTabs(l) { app.tabs = l; try { localStorage.cn_tabs = JSON.str
 export function loadTabs() { try { app.tabs = JSON.parse(localStorage.cn_tabs || '[]').filter(i => S.notebooks.get(i) && !S.notebooks.get(i).trashed); } catch { } }
 export function library(filter) { E.commitText(); keepPlace(); if (app.view === 'editor') app.closed = app.nb; E.select(null); app.view = 'library'; app.nb = null; if (filter) app.filter = filter; emit('nav'); }
 
-export async function importFiles(files, { folder, progress } = {}) { // files chosen by the person
-  const pics = files.filter(f => f.type.startsWith('image/')); let last;
+export async function importFiles(files, { folder, progress } = {}) { // files chosen by the person. Returns how many pictures could not be opened
+  const pics = files.filter(f => f.type.startsWith('image/')); let last, bad = 0;
   for (const f of files) {
     if (/\.(json|notemate)$/i.test(f.name) || f.type === 'application/json') { await F.restore(f); continue; }
     if (f.type !== 'application/pdf' && !/\.pdf$/i.test(f.name)) { if (!pics.includes(f)) throw new Error('เปิดไฟล์ ' + f.name + ' ไม่ได้ ใช้ PDF รูปภาพ หรือไฟล์สำรอง'); continue; }
     const ps = await F.importPdf(f, progress); last = addBook(f.name.replace(/\.pdf$/i, ''), folder, ps);
   }
-  if (pics.length) { const id = addBook('รูปภาพ', folder, pics.map(() => ({}))); await open(id); for (let i = 0; i < pics.length; i++) await E.insertImage(pics[i], S.pages.get(S.notebooks.get(id).pages[i])); return; }
-  if (last) await open(last);
+  if (pics.length) { const ps = []; let why; for (const f of pics) { if (pics.length > 1) progress?.(ps.length + 1, pics.length); try { ps.push(await picturePage(f)); } catch (e) { console.error(e); why = e; } } if (!ps.length) throw why; last = addBook('รูปภาพ', folder, ps); bad = pics.length - ps.length; }
+  if (last) await open(last); return bad;
 }
+// A picture as a page: the page has the shape of the picture, which fills it. Only a very long strip is made larger, so that there is room to write.
+async function picturePage(f) { const { src, width, height } = await E.keepPicture(f, 2400), w = width > height ? 1414 : 1000, k = Math.max(1, 200 * width / (w * height)); return { w: Math.min(8000, Math.round(w * k)), h: Math.round(lim(w * k * height / width, 200, 8000)), paper: { kind: 'blank', color: 'white' }, bg: src }; }
 // Pictures and PDFs as new pages of the open notebook, after the page in view, in the order chosen. The picture is the page itself, like a page of a PDF, so the pen writes on it and cannot move it.
 export async function filePages(files, progress) {
   const id = app.nb, after = E.curPage()?.id, ps = [], bad = []; let i = 0, why;
   for (const f of files) { i++; try {
     if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) { for (const p of await F.importPdf(f, progress)) ps.push(newPage(id, { paper: { kind: 'blank', color: 'white' }, ...p })); continue; }
-    if (files.length > 1) progress?.(i, files.length); const { src, width, height } = await E.keepPicture(f, 2400), land = width > height, w = land ? 1414 : 1000; ps.push(newPage(id, { w, h: Math.round(lim(w * height / width, 200, 8000)), paper: { kind: 'blank', color: 'white' }, bg: src })); } catch (e) { console.error(e); why = e; bad.push(f.name); } }
+    if (files.length > 1) progress?.(i, files.length); ps.push(newPage(id, await picturePage(f))); } catch (e) { console.error(e); why = e; bad.push(f.name); } }
   const n = S.notebooks.get(id); if (!ps.length || !n) throw why || new Error('เปิดไฟล์นี้ไม่ได้'); const at = n.pages.indexOf(after) + 1 || n.pages.length;
   tx('แทรกหน้าจากไฟล์', () => { ps.forEach(p => put('pages', p.id, p)); savePages(n, n.pages.toSpliced(at, 0, ...ps.map(p => p.id))); });
   if (app.nb === id && app.view === 'editor') E.goTo(at); return { added: ps.length, bad };

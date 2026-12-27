@@ -62,6 +62,8 @@ const monthName = m => new Date(m + '-15T12:00').toLocaleDateString('th-TH', { m
 // Baht, with more digits the smaller it is. l: the rows behind it, to say when a price is not known.
 const baht = c => { const b = c / 1e6 * BAHT; return b > 0 && b < .01 ? 'ไม่ถึง 0.01 บาท' : b.toLocaleString('th-TH', b >= 100 ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' บาท'; }, dollars = c => '$' + (c / 1e6).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: c < 1e5 ? 4 : 2 });
 const cost = x => x.l.every(r => r.free) ? 'ไม่ทราบราคา' : '≈ ' + baht(x.n[5]);
+// About what one question costs: two calls, one to read the page and one to answer, with the app's list of commands sent both times.
+export const perQuestion = model => { if (!priceOf(model)) return ''; const c = costOf(model, [2, 50000, 22000, 1800, /claude|haiku|sonnet|opus|fable|gpt/.test(model) ? 26000 : 0]), b = c / 1e6 * BAHT; return '≈ ' + (b < 1 ? b.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : b.toLocaleString('th-TH', { maximumFractionDigits: 1 })) + ' บาท'; };
 let redraw = null, period = '', view = 'folder', more = false; const opened = new Set();
 for (const ev of ['usage', 'settings']) on(ev, () => redraw?.());
 

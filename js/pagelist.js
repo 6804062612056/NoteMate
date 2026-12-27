@@ -30,8 +30,9 @@ function edge() { // dragging the edge makes the panel wider, and the pages stan
   g.onpointerdown = e => { e.preventDefault(); g.setPointerCapture(e.pointerId); from = { x: e.clientX, w: el.getBoundingClientRect().width }; g.classList.add('on'); }; g.onpointermove = e => { if (from) wide(from.w + e.clientX - from.x); };
   g.onpointerup = g.onpointercancel = () => { if (from) keep(el.getBoundingClientRect().width); from = null; g.classList.remove('on'); }; g.onkeydown = e => { const d = { ArrowLeft: -20, ArrowRight: 20 }[e.key]; if (d) { e.preventDefault(); keep(wide(el.getBoundingClientRect().width + d)); } }; return g;
 }
-function paint(t) { const p = S.pages.get(t.dataset.id); if (!p) return; let x = thumbs.get(p.id); if (x?.p !== p || x.e !== epoch || !x.ok) thumbs.set(p.id, x = { p, e: epoch, cv: E.thumb(p, 300), ok: !p.bg || !!image(p.bg, 300) }); if (t.firstChild !== x.cv) t.replaceChildren(x.cv); }
-export function gotImage(id) { for (const t of el.querySelectorAll('.th')) { const p = t.seen && S.pages.get(t.dataset.id); if (p?.bg === id && !thumbs.get(p.id)?.ok) paint(t); } } // a page whose background was not there yet
+const srcs = p => [p.bg, ...p.items.map(i => i.src)].filter(Boolean);
+function paint(t) { const p = S.pages.get(t.dataset.id); if (!p) return; let x = thumbs.get(p.id); if (x?.p !== p || x.e !== epoch || !x.ok) thumbs.set(p.id, x = { p, e: epoch, cv: E.thumb(p, 300), ok: srcs(p).every(s => image(s, 300)) }); if (t.firstChild !== x.cv) t.replaceChildren(x.cv); }
+export function gotImage(id) { for (const t of el.querySelectorAll('.th')) { const p = t.seen && S.pages.get(t.dataset.id); if (p && srcs(p).includes(id) && !thumbs.get(p.id)?.ok) paint(t); } } // a page with a picture that was not there yet
 
 export function draw() {
   if (el.hidden || whenDone(draw)) return; const n = S.notebooks.get(app.nb); if (!n) return; if (book !== n.id) { book = n.id; picked.clear(); picking = onlyMarked = false; thumbs.clear(); }

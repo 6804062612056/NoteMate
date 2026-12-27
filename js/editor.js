@@ -80,12 +80,12 @@ function relayoutPages() {
   for (const p of ps) { const room = side() ? Math.max(p.w + 60, W / least(p)) : 0; xs.push(side() ? at + (room - p.w) / 2 : (maxW - p.w) / 2); tops.push(side() ? 0 : at); at += side() ? room : p.h + GAP; }
   tops.end = at; app.page = Math.max(0, Math.min(app.page, n.pages.length - 1));
 }
-// The zoom at which a page is seen whole. A tall page on a wide tablet would get too small to write on, so there it fills the width.
+// The zoom a page opens at: seen whole. That would be too small to read on a phone held sideways, and for a very long page such as a tall screenshot: those fill the width.
 const mouse = matchMedia('(hover:hover) and (pointer:fine)');
 function least(p) { return !W || !p ? 1 : Math.min(1.25, (W - 24) / p.w, (H - 30) / p.h); } // the whole page on screen: zooming out may go this far on any device
-function whole(p) { if (!W || !p) return 1; const w = (W - 24) / p.w, all = Math.min(w, (H - 30) / p.h); return Math.min(1.25, !mouse.matches && all * p.w < W * .6 ? w : all); }
+function whole(p) { if (!W || !p) return 1; return !mouse.matches && H < 420 || p.h > p.w * 2.2 ? Math.min(1.25, (W - 24) / p.w) : least(p); }
 export function openView(i = 0) { select(null); app.page = i; relayoutPages(); fit(); goTo(i); }
-export function fit() { if (!W || !maxW) return; const pad = Math.max(12, Math.min(90, (W - 700) * .25)); V.z = (W - pad * 2) / maxW; if (V.z > 1.25) V.z = 1.25; if (side()) V.z = whole(curPage()); V.x = side() ? midX(app.page) : (maxW - W / V.z) / 2; V.fit = true; clampV(); redraw(); emit('view'); }
+export function fit(width) { if (!W || !maxW) return; const pad = Math.max(12, Math.min(90, (W - 700) * .25)); V.z = (W - pad * 2) / maxW; if (V.z > 1.25) V.z = 1.25; if (side()) V.z = width ? Math.min(1.25, (W - 24) / curPage().w) : whole(curPage()); else if (!width && !mouse.matches) V.z = Math.min(V.z, whole(curPage())); V.x = side() ? midX(app.page) : (maxW - W / V.z) / 2; V.fit = !width; clampV(); redraw(); emit('view'); }
 const midX = (i, z = V.z) => xs[i] + (pageAt(i)?.w || 1000) / 2 - W / z / 2;
 export function goTo(i) { const n = nbOf(); if (!n) return; anim = vel = null; app.page = Math.max(0, Math.min(i, n.pages.length - 1)); if (side() && V.fit) V.z = whole(curPage()); if (side()) V.x = midX(app.page) > xs[app.page] ? xs[app.page] - 30 / V.z : midX(app.page); V.y = tops[app.page] - 14 / V.z; clampV(); redraw(); emit('view'); }
 function clampV() {

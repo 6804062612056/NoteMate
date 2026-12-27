@@ -8,11 +8,11 @@ export const play = (el, frames, ms = 220, o) => el?.animate && moving() ? el.an
 // Runs change(), which draws the children of box anew. Those that were there glide to their new places, and new ones come in one after another. key: the data attribute that names a child.
 export function flip(box, change, key = 'id') {
   if (!moving()) return change(); const was = new Map(); for (const e of box.children) { const r = e.getBoundingClientRect(); if (r.width) was.set(e.dataset[key], r); } change();
-  const now = [...box.children].map(e => [e, e.getBoundingClientRect()]); let n = 0; // all places are read before anything moves
+  const now = [...box.children].map(e => [e, e.getBoundingClientRect()]), k = box.offsetWidth ? box.getBoundingClientRect().width / box.offsetWidth || 1 : 1; let n = 0; // all places are read before anything moves
   for (const [e, r] of now) {
     if (!r.width || r.top > innerHeight + 200 || r.bottom < -200) continue; const o = was.get(e.dataset[key]);
     if (!o) play(e, [{ opacity: 0, transform: 'translateY(14px) scale(.97)' }, { opacity: 1, transform: 'none' }], 240, { delay: Math.min(n++, 12) * 18, fill: 'backwards' });
-    else if (Math.abs(o.left - r.left) + Math.abs(o.top - r.top) > 1.5) play(e, [{ transform: `translate(${o.left - r.left}px,${o.top - r.top}px)` }, { transform: 'none' }], 260);
+    else if (Math.abs(o.left - r.left) + Math.abs(o.top - r.top) > 1.5) play(e, [{ transform: `translate(${(o.left - r.left) / k}px,${(o.top - r.top) / k}px)` }, { transform: 'none' }], 260);
   }
 }
 // A copy of a cover that grows into the open notebook. Taken before the notebook is opened, played after.
