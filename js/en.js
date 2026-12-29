@@ -1249,4 +1249,11 @@ AI ทำเสร็จแล้ว=>AI is done
 น้ำขึ้นมาจากราก=>Water rises from the roots
 ล็อกอินเสร็จแล้ว แตะกากบาทมุมบนซ้ายเพื่อกลับเข้าแอป=>Signed in. Tap the X at the top left to go back to the app
 ใช้ต่อในหน้านี้=>Go on here
+เส้นตรงเสมอ=>Always straight
+คัดลอกไม่ได้ในมุมมองนี้=>Copying is not possible in this view
+ลากตามมือได้เลย พอยกปากกาจะเป็นเส้นตรง ความสูงยึดตามช่วงที่เริ่มลาก=>Draw freely: lifting the pen makes it a straight line, at the height where you began
+ไฮไลต์เส้นตรงเสมอ=>Always straight highlighter
+ไปล่างสุด=>Go to the end
+รอให้คุณยืนยัน=>Waiting for your yes
+ย้อนกลับอีกครั้งเพื่อออกจากแอป=>Go back once more to leave the app
 `;

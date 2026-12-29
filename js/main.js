@@ -1,6 +1,6 @@
 // Screens: library, editor chrome, wiring.
 import * as Lang from './lang.js';
-import { S, app, on, emit, put, boot, flush, saving, canUndo, canRedo, saveSettings, localBooks, moveLocal, resend, hasAsset, getAsset } from './store.js';
+import { S, app, on, emit, put, boot, flush, saving, canUndo, canRedo, saveSettings, localBooks, moveLocal, resend, hasAsset, getAsset, ensure } from './store.js';
 import * as E from './editor.js';
 import * as K from './ink.js';
 import * as Fonts from './fonts.js';
@@ -8,6 +8,8 @@ import { colorPanel } from './colors.js';
 import { C, ext, run, library, loadTabs } from './commands.js';
 import * as AI from './claude.js';
 import * as Talks from './talks.js';
+import * as Stay from './stay.js';
+import { warm as warmPdf } from './pdfs.js';
 import * as Guard from './guard.js';
 import * as Covers from './covers.js';
 import * as Sync from './sync.js';
@@ -26,6 +28,9 @@ import * as Summary from './summary.js';
 import { papers } from './paperpick.js';
 import { NEWS } from './news.js';
 import * as Rows from './rows.js';
+import * as Places from './places.js';
+import * as Keep from './keep.js';
+import { sortable, beside, whenDone } from './drag.js';
 import { $, h, icon, btn, toast, menu, popover, popKey, closePop, dialog, sheet, pick, line, group } from './ui.js';
 
 const { radios, bookDialog, syncText } = Home;
@@ -70,7 +75,7 @@ function startDrive() {
 async function leave() {
   await flush(); await Promise.all([Sync.now(), Talks.now()]); const n = Sync.status.left, c = await Talks.waiting();
   const v = await dialog('ออกจากระบบ?', h('div', null, h('p', null, n ? `ยังมี ${n} รายการที่ไม่ได้ส่งขึ้นบัญชี ถ้าลบสำเนาในเครื่องตอนนี้ รายการเหล่านั้นจะหาย` : 'สมุดทั้งหมดอยู่ในบัญชีแล้ว ถ้าใช้เครื่องร่วมกับคนอื่น ให้ลบสำเนาในเครื่องนี้ด้วย'), c > 0 && h('p', null, `แชต AI ${c} เรื่องยังไม่ได้ขึ้น Google Drive ถ้าลบสำเนา แชตเหล่านั้นจะหาย`), Sync.keysKept() && h('p', null, 'คีย์ AI ยังเก็บอยู่ในบัญชี ถ้าจะลบออกด้วย ให้ปิด "จำคีย์ไว้ในบัญชี" ในหน้าตั้งค่าก่อน')), [['ยกเลิก', null], ...(n ? [] : [['ออกและลบสำเนา', 'forget']]), ['ออก เก็บสำเนาไว้', 'keep']]);
-  if (v) await Sync.signOut(v === 'forget', () => Promise.all([AI.wipe(), Covers.destroy()])).catch(e => toast(e.message));
+  if (v) await Sync.signOut(v === 'forget', () => Promise.all([AI.wipe(), Covers.destroy(), Keep.destroy()])).catch(e => toast(e.message));
 }
 async function offerMove() {
   const n = await localBooks().catch(() => 0); if (!n) return;
@@ -94,7 +99,7 @@ function prefs(first) {
     ...(Sync.enabled ? { me: ['user', 'บัญชี', () => accountForm()] } : {}),
     ai: ['claude', 'AI', () => [AI.keyForm(), group('ก่อน AI เปลี่ยนอะไร', wide('ให้ AI ถามก่อน', { all: 'ถามก่อนทุกอย่างที่ AI จะเขียน แก้ หรือลบ', key: 'ถามก่อนเปลี่ยนการตั้งค่า สี ธีม ลบ หรือแทนที่ของเดิม ส่วนการเขียนและสรุปลงหน้าใหม่ทำได้เลย', none: 'ทำได้เลยทุกอย่าง กดเลิกทำทีหลังได้ ยกเว้นลบถาวรและลบทีละมาก ๆ ที่ยังถามเสมอ' }[Guard.mode()], pickOne('ai_ask', Object.entries(Guard.MODES), Guard.mode()))), Summary.form({ one, wide, pickOne, scene }), group('แผงแชต', wide('ตำแหน่งแผงแชต', 'ลากขอบแผงเพื่อปรับความกว้าง', pickOne('ai_side', [['left', 'ซ้าย'], ['right', 'ขวา']], undefined, scene(v => Shot.chatShot(v, shade(), S.settings.bar)))))]],
     look: ['shape', 'ธีมและหน้าตา', () => lookForm(one, wide, pickOne)],
-    write: ['ball', 'การเขียน', () => [group('นิ้วและปากกา', one('นิ้วบนหน้ากระดาษ', 'อัตโนมัติ คือเขียนได้จนกว่าจะใช้ Apple Pencil', pickOne('finger', [['auto', 'อัตโนมัติ'], ['draw', 'เขียน'], ['scroll', 'เลื่อนหน้า']]))),
+    write: ['ball', 'การเขียน', () => [group('นิ้วและปากกา', one('นิ้วบนหน้ากระดาษ', 'อัตโนมัติ คือเขียนได้จนกว่าจะใช้ Apple Pencil', pickOne('finger', [['auto', 'อัตโนมัติ'], ['draw', 'เขียน'], ['scroll', 'เลื่อนหน้า']]))), group('ไฮไลต์', straightRow()),
       group('หน้า', wide('แถบเครื่องมือ', null, pickOne('bar', [['top', 'บน'], ['left', 'ซ้าย'], ['right', 'ขวา']], undefined, scene(v => Shot.barShot(v, shade())))), wide('เลื่อนหน้า', null, pickOne('scroll', [['vertical', 'ขึ้นลง'], ['horizontal', 'ซ้ายขวา']], undefined, scene(v => Shot.flowShot(v, shade(), S.settings.bar)))))]],
     data: ['down', 'ข้อมูล', () => [group(null, one('ที่เก็บสมุด', saving.where || 'หน้านี้เท่านั้น'), one('สำรองทุกเล่ม', 'ได้ไฟล์เดียวที่นำกลับเข้ามาได้', h('button', { type: 'button', class: 'sec', onclick: () => go('export', { format: 'backup', all: true }) }, 'บันทึกไฟล์')), one('เวอร์ชันของแอป', VERSION, versionRow()))]],
     news: ['star', 'มีอะไรใหม่', news],
@@ -129,16 +134,19 @@ function lookForm(one, wide, pickOne) {
 const usage = () => sheet('spend', 'โทเคนที่ใช้ไป', (d, close) => { Looks.dress(d); return [h('header', null, btn('back', 'กลับ', close), h('h2', null, 'โทเคนที่ใช้ไป')), h('main', null, AI.usagePage())]; });
 
 // ---------- editor chrome ----------
-const order = ['hand', 'pen', 'marker', 'eraser', 'lasso', 'shape', 'ask', 'text', 'tape', 'laser'];
+const order = ['hand', 'pen', 'eraser', 'marker', 'lasso', 'shape', 'ask', 'text', 'tape', 'laser'];
 function drawRail() {
+  if (whenDone(drawRail)) return;
   // Sizes and colours are always there. A tool without its own shows those of the pen or marker used last, and tapping one takes that pen in hand.
-  const T = E.T, now = T.tool, n = E.sizesOf(now) ? now : T.last, ink = now !== 'laser' && T[now].c ? now : T.last, W = E.sizesOf(n), big = E.WIDTHS[E.kindOf(n)][2], thick = w => Math.max(1.5, w <= big ? w / big * 8 : 8 + (w - big) / (sizeEnds(n)[1] - big) * 10), look = n === 'eraser' ? 'round' : '', mine = n === now;
-  const most = Math.max(...order.map(x => x === 'pen' ? E.PENS : x).flat().filter(x => x !== 'laser' && T[x].c).map(x => barColors(x).length)), was = ['.tools', '.quick'].map(s => { const e = $('#rail ' + s); return e && [s, e.scrollLeft, e.scrollTop]; }), slid = $('#rail').scrollLeft; // room for the longest row of colours, so that no button moves when the tool changes
+  const T = E.T, now = T.tool, n = E.sizesOf(now) ? now : T.last, ink = now !== 'laser' && T[now].c ? now : T.last, W = E.sizesOf(n), big = E.WIDTHS[E.kindOf(n)][2], thick = w => Math.max(1.5, w <= big ? w / big * 8 : 8 + (w - big) / (E.ends(n)[1] - big) * 10), look = n === 'eraser' ? 'round' : '', mine = n === now;
+  const was = ['.tools', '.quick', '.inks'].map(s => { const e = $('#rail ' + s); return e && [s, e.scrollLeft, e.scrollTop]; }), slid = $('#rail').scrollLeft;
   $('#rail').replaceChildren(h('div', { class: 'tools' }, order.map(n => n === 'pen' ? T.pen : n).map(n => btn(n, E.TOOLS[n], e => T.tool === n ? toggle(e, at => options(at, n)) : go('set_tool', { tool: n }), { 'aria-pressed': String(T.tool === n), 'data-t': n, 'data-p': 'tool-' + n })), btn('img', 'แทรกรูป', async () => { const [f] = await pick('image/*'); if (f) E.insertImage(f).catch(e => toast(e.message)); }), btn('sticker', 'สติกเกอร์', e => D.shelf(e.currentTarget, go), { 'data-t': 'sticker' })),
-    h('div', { class: 'quick', style: `--n:${most + 1}` }, now === 'text' || E.editing() ? textKeys() : W.l.map((w, i) => h('button', { type: 'button', class: 'wd ' + look, 'data-i': i, 'aria-label': 'ขนาด ' + w, title: mine && W.i === i ? 'แตะเพื่อปรับขนาด' : 'ขนาด ' + w, 'aria-pressed': String(mine && W.i === i), 'data-p': mine && W.i === i ? 'size' : null, onclick: e => mine && W.i === i ? toggle(e, at => sizePanel(at, n, i)) : (E.resize(n, i, w), mine || go('set_tool', { tool: n })) }, h('i', { style: `--w:${thick(w)}px` }))),
-      barColors(ink).map(c => dot(c, ink)), ink === 'tape' ? '' : btn('plus', 'เพิ่มสีบนแถบ', e => toggle(e, at => colors(at, ink, true)), { class: 'dot more', 'data-p': 'plus' })));
-  for (const x of was) if (x) { const e = $('#rail ' + x[0]); e.scrollLeft = x[1]; e.scrollTop = x[2]; } $('#rail').scrollLeft = slid; if (drawRail.was !== now) $('#rail .quick .dot[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); drawRail.was = now;
+    h('div', { class: 'quick', style: '--n:5' }, now === 'text' || E.editing() ? textKeys() : W.l.map((w, i) => h('button', { type: 'button', class: 'wd ' + look, 'data-i': i, 'aria-label': 'ขนาด ' + w, title: mine && W.i === i ? 'แตะเพื่อปรับขนาด' : 'ขนาด ' + w, 'aria-pressed': String(mine && W.i === i), 'data-p': mine && W.i === i ? 'size' : null, onclick: e => mine && W.i === i ? toggle(e, at => sizePanel(at, n, i)) : (E.resize(n, i, w), mine || go('set_tool', { tool: n })) }, h('i', { style: `--w:${thick(w)}px` }))),
+      h('div', { class: 'inks', onscroll: e => inkEdges(e.currentTarget) }, barColors(ink).map(c => dot(c, ink))), ink === 'tape' ? '' : btn('plus', 'เพิ่มสีบนแถบ', e => toggle(e, at => colors(at, ink, true)), { class: 'dot more', 'data-p': 'plus' })));
+  for (const x of was) if (x) { const e = $('#rail ' + x[0]); e.scrollLeft = x[1]; e.scrollTop = x[2]; } $('#rail').scrollLeft = slid; const on = $('#rail .inks .dot[aria-pressed=true]'), key = now + on?.dataset.c; if (drawRail.was !== key) on?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); drawRail.was = key; inkEdges($('#rail .inks'));
 }
+// Four colours show at a time and the rest are scrolled to. A soft edge tells that there are more on that side.
+function inkEdges(e) { const side = document.documentElement.dataset.bar !== 'top', at = side ? e.scrollTop : e.scrollLeft, more = side ? e.scrollHeight - e.clientHeight : e.scrollWidth - e.clientWidth; e.classList.toggle('ahead', at > 3); e.classList.toggle('behind', at < more - 3); }
 // Text: its size, underline and bold, for the box being typed in and for the next ones.
 const styled = o => { E.styleText(o); drawRail(); E.focusText(); };
 function textKeys() {
@@ -161,10 +169,8 @@ function fontPicker(at, now = E.textStyle().font, groups = Fonts.GROUPS, choose 
 // Tapping the same button again closes what it opened.
 const toggle = (e, open) => { const at = e.currentTarget, same = popKey() === at.dataset.p; closePop(); if (!same) open(at); };
 // The three sizes on the bar belong to the bar. Tapping the one in use changes it.
-// How far the slider goes: up to twice the largest size a tool starts with.
-const sizeEnds = n => { const [a, , b] = E.WIDTHS[E.kindOf(n)]; return E.kindOf(n) === 'pen' ? [.5, 20] : [a / 2, b * 2]; };
 function sizePanel(at, n, i) {
-  const [min, max] = sizeEnds(n), pen = E.kindOf(n) === 'pen', k = Math.min(1, 88 / max), dark = E.curPage()?.paper.color === 'dark', say = h('output', null, String(E.T[n].w)), now = h('i', { class: n, style: `--w:${E.T[n].w * k}px${E.T[n].c ? ';color:' + E.T[n].c : ''}` }); // the largest size just fits, so the sample grows all the way
+  const [min, max] = E.ends(n), pen = E.kindOf(n) === 'pen', k = Math.min(1, 88 / max), dark = E.curPage()?.paper.color === 'dark', say = h('output', null, String(E.T[n].w)), now = h('i', { class: n, style: `--w:${E.T[n].w * k}px${E.T[n].c ? ';color:' + E.T[n].c : ''}` }); // the largest size just fits, so the sample grows all the way
   popover(at, h('div', { class: 'optsbox' }, h('b', null, pen ? 'ขนาดปากกา' : 'ขนาด' + E.TOOLS[n]), h('div', { class: 'sample' + (dark ? ' dark' : ''), style: `height:${Math.max(48, max * k + 14)}px` }, now), h('label', { class: 'slide' }, h('input', { type: 'range', id: 'tool-width', 'aria-label': 'ขนาด', min, max, step: .5, value: E.T[n].w, oninput: e => { const w = +e.target.value; say.textContent = w; now.style.setProperty('--w', w * k + 'px'); E.resize(n, i, w); } }), say), pen ? h('small', null, 'ปากกาทุกแบบใช้ขนาดและสีเดียวกัน') : null));
 }
 const paint = n => ['marker', 'tape'].includes(n) ? n : 'pen', colorNow = n => (n === 'text' ? E.textStyle().c : E.T[n].c).toLowerCase(), takeColor = (n, c) => n === 'text' && E.T.tool === n ? styled({ c }) : go('set_tool', { tool: n, color: c });
@@ -176,7 +182,24 @@ function colors(at, n, add) { // choosing in the panel changes the colour in use
     pick: c => { const l = E.colorsOf(kind); if (!l.includes(c) && (!old || l.includes(old))) saveSettings({ [key]: old ? l.map(x => x === old ? c : x) : [...l, c] }); old = c; takeColor(n, c); },
     drop: !add && E.colorsOf(kind).includes(old) && E.colorsOf(kind).length > 1 ? () => { const l = E.colorsOf(kind).filter(x => x !== old); closePop(); saveSettings({ [key]: l }); takeColor(n, l[0]); } : null });
 }
-const dot = (c, n) => { const on = E.T.tool === n && colorNow(n) === c; return h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': 'สี ' + c, 'aria-pressed': String(on), 'data-p': on ? 'color' : null, onclick: e => !on ? takeColor(n, c) : n !== 'tape' && toggle(e, at => colors(at, n)) }); };
+const dot = (c, n) => { const on = E.T.tool === n && colorNow(n) === c; return h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'data-c': c, 'data-n': n, 'aria-label': 'สี ' + c, 'aria-pressed': String(on), 'data-p': on ? 'color' : null, onclick: e => !on ? takeColor(n, c) : n !== 'tape' && toggle(e, at => colors(at, n)) }); };
+// Holding a colour of the bar and dragging it changes the order. A mouse drags at once.
+function sortColors() {
+  const rail = $('#rail'), all = () => [...rail.querySelectorAll('.quick .dot[data-c]')], side = () => document.documentElement.dataset.bar !== 'top';
+  const edge = (x, y) => { // held at an end of the four, the others come by
+    const e = rail.querySelector('.inks'), r = e.getBoundingClientRect(), v = side(), at = v ? y - r.top : x - r.left, size = v ? r.height : r.width, k = v ? 'scrollTop' : 'scrollLeft', was = e[k]; if (at < -60 || at > size + 60) return false;
+    e[k] += at < 14 ? -3 : at > size - 14 ? 3 : 0; return e[k] !== was;
+  };
+  sortable(rail, { edge, item: '.quick .dot[data-c]', clear: () => all().forEach(x => x.classList.remove('before', 'after')),
+    over: (el, x, y) => {
+      const r = rail.getBoundingClientRect(); if (x < r.left - 40 || x > r.right + 40 || y < r.top - 60 || y > r.bottom + 60) return null; // let go far away: nothing changes
+      const p = beside(all(), x, y, side()); if (!p || p.el === el) return null; p.el.classList.add(p.after ? 'after' : 'before'); return { c: p.el.dataset.c, after: p.after };
+    },
+    drop: (el, p) => {
+      const c = el.dataset.c, n = el.dataset.n, kind = paint(n), own = E.colorsOf(kind); if (!own.includes(c) && own.length >= 12) return toast('แถบสีเต็มแล้ว เอาสีที่ไม่ใช้ออกก่อน');
+      const l = barColors(n).filter(x => x !== c); l.splice(l.indexOf(p.c) + (p.after ? 1 : 0), 0, c); closePop(); saveSettings({ ['colors_' + kind]: l.filter(x => x === c || own.includes(x)) });
+    } });
+}
 // The pens share one button on the bar. Tapping it again shows them, each with a line in its own ink and colour.
 function pens(at, now) {
   popover(at, h('div', { class: 'optsbox pens' }, h('b', null, 'เครื่องมือเขียน'), E.PENS.map(n => h('button', { type: 'button', 'aria-pressed': String(n === now), onclick: () => { closePop(); go('set_tool', { tool: n }); } }, icon(n, 26), h('span', null, E.TOOLS[n]), penLine(n)))));
@@ -185,17 +208,18 @@ function penLine(n) {
   const cv = h('canvas', { width: 180, height: 56, 'aria-hidden': 'true' }), c = cv.getContext('2d'), p = []; for (let i = 0; i <= 40; i++) p.push(5 + i * 2, 14 - Math.sin(i / 40 * Math.PI * 2) * 7, .25 + .6 * Math.sin(i / 40 * Math.PI));
   c.scale(2, 2); c.fillStyle = E.T[n].c; K.fillStroke(c, { t: 'stroke', ink: 2, pen: n, c: E.T[n].c, w: 4 / K.widen(n), p }); return cv;
 }
+const straightRow = () => line('เส้นตรงเสมอ', 'ลากตามมือได้เลย พอยกปากกาจะเป็นเส้นตรง ความสูงยึดตามช่วงที่เริ่มลาก', h('input', { type: 'checkbox', role: 'switch', class: 'switch', id: 'marker-straight', checked: !!E.T.marker.straight, onchange: e => E.tune('marker', { straight: e.target.checked }) }));
 function options(at, n) {
   const t = E.T[n], set = (k, v) => { E.setTool(n, { [k]: v }); closePop(); options($(`#rail [data-t=${n}]`), n); }, seg = (k, l) => h('div', { class: 'seg' }, l.map(([v, x]) => h('button', { type: 'button', 'aria-pressed': String(t[k] === v), onclick: () => set(k, v) }, x)));
   const pics = (l, on, f) => h('div', { class: 'seg pics' }, l.map(([v, x, ic]) => h('button', { type: 'button', title: x, 'aria-label': x, 'aria-pressed': String(on(v)), onclick: () => f(v) }, icon(ic || v, 28))));
-  if (['hand', 'lasso', 'laser', 'marker', 'tape'].includes(n)) return; if (E.kindOf(n) === 'pen') return pens(at, n); if (n === 'text') return fontPicker(at);
+  if (['hand', 'lasso', 'laser', 'tape'].includes(n)) return; if (n === 'marker') return popover(at, h('div', { class: 'optsbox' }, h('b', null, E.TOOLS[n]), straightRow())); if (E.kindOf(n) === 'pen') return pens(at, n); if (n === 'text') return fontPicker(at);
   if (n === 'ask') return popover(at, h('div', { class: 'optsbox' }, h('b', null, 'วงถาม AI'), seg('auto', [[false, 'แนบรูป รอพิมพ์แล้วกดส่ง'], [true, 'วงแล้วส่งเลย']]), h('small', null, 'วงรอบโจทย์หรือรูป ส่วนที่วงจะไปเป็นรูปแนบในช่องข้อความของ AI และไม่มีเส้นติดบนหน้า')));
   popover(at, h('div', { class: 'optsbox' }, h('b', null, E.TOOLS[n]),
     n === 'shape' ? [pics([['rect', 'สี่เหลี่ยม'], ['ellipse', 'วงรี'], ['triangle', 'สามเหลี่ยม'], ['line', 'เส้น'], ['arrow', 'ลูกศร']], v => t.k === v, v => set('k', v)), h('div', { class: 'pair' }, pics([[false, 'เส้นทึบ', 'solid'], [true, 'เส้นประ', 'dashed']], v => !!t.dash === v, v => set('dash', v)), pics([[null, 'ไม่เติมสี', 'hollow'], [t.c + '33', 'เติมสี', 'filled']], v => !!t.fill === !!v, v => set('fill', v))), h('small', null, 'เคล็ดลับ: วาดด้วยปากกาแล้วค้างไว้ เส้นจะกลายเป็นรูปทรง')] : null,
     n === 'eraser' ? seg('mode', [['stroke', 'ลบทั้งเส้น'], ['part', 'ลบเฉพาะที่ถู']]) : null));
 }
 function drawTop() {
-  const n = S.notebooks.get(app.nb); if (!n) return library(); drawTabs(); $('#pos').textContent = `${app.page + 1} / ${n.pages.length}`; $('#prev').disabled = !app.page; $('#next').disabled = app.page >= n.pages.length - 1; $('#undo').disabled = !canUndo(); $('#redo').disabled = !canRedo(); $('#mark').setAttribute('aria-pressed', String(!!E.curPage()?.mark)); $('#zoom').textContent = Math.round(E.view.z * 100) + '%';
+  const n = S.notebooks.get(app.nb); if (!n) return library(); drawTabs(); const at = `${app.page + 1} / ${n.pages.length}`, pos = $('#pos'); if (pos.textContent !== at) pos.textContent = at; $('#prev').disabled = !app.page; $('#next').disabled = app.page >= n.pages.length - 1; $('#undo').disabled = !canUndo(); $('#redo').disabled = !canRedo(); $('#mark').setAttribute('aria-pressed', String(!!E.curPage()?.mark));
 }
 let tabKey = '';
 function drawTabs() {
@@ -212,25 +236,27 @@ function moreMenu(at) {
   menu(at, [['fit', 'เห็นทั้งหน้า', () => go('set_zoom', { fit: 'page' })], ['fit', 'พอดีความกว้าง', () => go('set_zoom', { fit: 'width' })], ['all', 'เปลี่ยนกระดาษหน้านี้', () => popover($('#more'), h('div', { class: 'optsbox adds' }, h('b', null, 'กระดาษของหน้านี้'), papers({ plain: true, like: E.curPage(), value: E.curPage().bg ? '' : E.curPage().paper.kind, color: E.curPage().paper.color, done: (a, stay) => { if (!stay) closePop(); go('update_page', a.paper ? a : { paper_color: a.paper_color }); } })))], E.hasClip() && ['paste', 'วาง', () => E.paste()], ['share', 'ส่งออกทั้งเล่มเป็น PDF', () => go('export', { format: 'pdf' })], ['img', 'ส่งออกหน้านี้เป็นรูป', () => go('export', { format: 'png' })], ['down', 'ไฟล์สำรองของเล่มนี้', () => go('export', { format: 'backup' })], ['gear', 'ตั้งค่า', () => prefs()], ['trash', 'ลบทุกอย่างบนหน้านี้', () => go('delete_items', { kind: 'all' }), true]]);
 }
 function drawAll() { document.body.dataset.view = app.view; dress(); if (app.view === 'library') Home.draw(); else { drawTop(); drawRail(); Pages.draw(); } }
-function dress() { app.view === 'library' ? Looks.dress(document.body) : Looks.undress(document.body); document.querySelectorAll('.sheet').forEach(d => Looks.dress(d)); $('meta[name=theme-color]').content = getComputedStyle($(app.view === 'library' ? '#side' : '#top')).backgroundColor; }
+function dress() { app.view === 'library' ? Looks.dress(document.body) : Looks.undress(document.body); for (const el of document.querySelectorAll('#claude,#top .ask-claude')) { if (app.view === 'editor') Looks.paint(el); else el.removeAttribute('style'); } /* the AI wears the theme beside a notebook too */ document.querySelectorAll('.sheet').forEach(d => Looks.dress(d)); $('meta[name=theme-color]').content = getComputedStyle($(app.view === 'library' ? '#side' : '#top')).backgroundColor; }
 function look() { const s = S.settings, r = document.documentElement; if (s.theme === 'auto') { if (r.dataset.own) { delete r.dataset.theme; delete r.dataset.own; } } else { r.dataset.theme = s.theme; r.dataset.own = 1; } r.dataset.bar = s.bar; r.dataset.ai = s.ai_side; r.dataset.scroll = s.scroll; r.dataset.motion = s.motion; r.style.setProperty('--aiw', s.ai_width + 'px'); dress(); requestAnimationFrame(() => E.setDesk(getComputedStyle($('#desk')).backgroundColor)); }
 
 async function start() {
   Home.wire(); Pages.mount($('#pages')); for (const ev of ['pointerdown', 'mousedown']) $('#rail').addEventListener(ev, e => { if (E.editing() && e.target.closest('.quick,[data-t=text]')) e.preventDefault(); }); // the box being typed in keeps the keyboard
-  const act = { back: () => library(), 'tab-add': () => library(), search: e => findIn(e.currentTarget), undo: () => go('undo'), redo: () => go('redo'), add: e => Pages.addMenu(e.currentTarget), mark: () => go('update_page', { bookmark: !E.curPage().mark }), more: e => moreMenu(e.currentTarget), list: () => Pages.toggle(), zoom: () => go('set_zoom', { fit: E.view.fit ? 'width' : 'page' }), prev: () => go('go_to_page', { page: Math.max(1, app.page) }), next: () => go('go_to_page', { page: app.page + 2 }) };
-  for (const k in act) $('#' + k).onclick = act[k]; for (const b of document.querySelectorAll('.ask-claude')) b.onclick = () => AI.toggle();
+  const act = { back: () => library(), 'tab-add': () => library(), search: e => findIn(e.currentTarget), undo: () => go('undo'), redo: () => go('redo'), add: e => Pages.addMenu(e.currentTarget), mark: () => go('update_page', { bookmark: !E.curPage().mark }), more: e => moreMenu(e.currentTarget), list: () => Pages.toggle(), prev: () => go('go_to_page', { page: Math.max(1, app.page) }), next: () => go('go_to_page', { page: app.page + 2 }) };
+  sortColors(); for (const k in act) $('#' + k).onclick = act[k]; for (const b of document.querySelectorAll('.ask-claude')) b.onclick = () => AI.toggle();
   try { const was = localStorage.cn_seen; localStorage.cn_seen = VERSION; if (was !== VERSION && (was || localStorage.cn_tools)) setTimeout(() => toast(`อัปเดตเป็นเวอร์ชัน ${VERSION} แล้ว ดู "มีอะไรใหม่" ได้ในตั้งค่า`), 1500); } catch { }
   ext.version = VERSION; ext.update = async () => { if (swap) return true; if (!seek) throw new Error('Updates cannot be checked here'); return !!await seek(); };
   ext.panel = (panel, t, open) => { if (panel === 'pages') Pages.toggle(open); else if (panel === 'chat') { if (app.view !== 'editor') throw new Error('The chat panel is only beside an open notebook'); AI.toggle(open); } else if (document.querySelector('dialog[open]')) return; else if (panel === 'store') Shop.open(t); else if (panel === 'usage' && !AI.hosted) usage(); else prefs({ account: 'me', ai: 'ai', writing: 'write', look: 'look', data: 'data', news: 'news' }[t] || 'write'); };
   Rows.start(); await Lang.start(); E.mount($('#desk')); AI.mount($('#claude')); look();
+  const early = () => { const id = app.view === 'library' && [...app.tabs].reverse().find(i => S.notebooks.has(i)); if (id) ensure(id).catch(() => {}); try { if (localStorage.cn_pdf) warmPdf(); } catch { /* no storage */ } }; // what is likely to be opened next is made ready while the library is being looked at
   let came = null; try { came = await boot(); } catch (e) { console.error(e); $('#loading').replaceChildren(h('p', null, 'เปิดข้อมูลสมุดไม่ได้ ตรวจอินเทอร์เน็ตแล้วโหลดหน้าใหม่'), h('button', { type: 'button', class: 'pri', onclick: () => location.reload() }, 'โหลดใหม่')); return; }
-  $('#loading').remove(); loadTabs(); look(); drawAll(); AI.adopt(); startDrive(); AI.restore(); Covers.start(Sync.account()?.id).catch(e => console.warn('covers', e)).then(() => app.view === 'library' && Home.draw());
+  $('#loading').remove(); loadTabs(); Places.start(); look(); drawAll(); AI.adopt(); startDrive(); AI.restore(); setTimeout(early, 600); setTimeout(() => Stay.start(id => go('open_notebook', { notebook_id: id })), 0); Covers.start(Sync.account()?.id).catch(e => console.warn('covers', e)).then(() => app.view === 'library' && Home.draw());
   on('change', ({ kind, id }) => { if (kind === 'notebooks' && !S.notebooks.has(id)) Covers.drop(id); else if (kind === 'pages') { const nb = S.pages.get(id)?.nb; if (nb && S.notebooks.get(nb)?.pages[0] === id) Covers.stale(nb); } });
   guard(came === 'new' ? '' : came, () => { if (came && came !== 'new') toast(came); if (Sync.account()) offerMove(); });
   on('image', Pages.gotImage);
   let lookKey = null, q = 0; const soon = () => { if (!q) q = requestAnimationFrame(() => { q = 0; if (app.view === 'library') Home.draw(); else { drawTop(); Pages.draw(); } }); };
   on('nav', () => { closePop(); drawAll(); }); on('change', soon); on('change', ({ kind }) => { if (kind === 'notebooks' && app.view === 'editor' && !S.notebooks.has(app.nb)) library(); }); on('history', () => app.view === 'editor' && drawTop()); on('tool', () => app.view === 'editor' && drawRail()); on('settings', () => { const h = S.settings.home || {}, k = [S.settings.theme, h.theme, h.bg, h.font, h.round].join(); if (k === lookKey || lookKey == null) look(); else fade(look); lookKey = k; }); let shelf = ''; on('settings', () => { const k = JSON.stringify([S.settings.covers, S.settings.sort, S.settings.home]); if (k !== shelf && app.view === 'library') Home.draw(); shelf = k; }); on('recolor', at => { const s = E.selected(), kind = s.every(i => i.pen === 'marker') ? 'marker' : 'pen'; colorPanel(at, { kind, title: 'สีของที่เลือก', value: s.find(i => i.c)?.c || null, pick: E.recolor }); }); on('settings', () => app.view === 'editor' && drawRail()); on('prefs', k => { if (!$('.prefs[open]')) prefs(k); }); on('usagepage', () => { if (!$('.spend[open]')) usage(); }); on('keep', () => D.keep(go)); on('saving', () => { $('#warn').hidden = saving.state !== 'error'; });
-  let pg = -1; on('view', () => { drawTop(); if (pg !== app.page) { pg = app.page; Pages.current(); } });
+  let pg = -1, bye = 0; const pos = $('#where'), say = () => { pos.classList.add('on'); clearTimeout(bye); bye = setTimeout(() => pos.classList.remove('on'), 1500); }; pos.addEventListener('pointerdown', say); // the page number shows for a moment when the page changes
+  on('view', () => { drawTop(); if (pg !== app.page) { pg = app.page; Pages.current(); say(); } });
   on('pen', () => S.settings.finger === 'auto' && toast('พบ Apple Pencil แล้ว จากนี้นิ้วใช้เลื่อนหน้า'));
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', look); document.fonts?.addEventListener?.('loadingdone', Pages.fontsChanged);
   const l = $('#webfonts'), here = !l || l.media !== 'print' ? Promise.resolve() : new Promise(ok => l.addEventListener('load', () => setTimeout(ok, 50), { once: true }));

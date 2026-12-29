@@ -64,4 +64,5 @@ export function vars(id, own = {}) {
   v['--r1'] = r[0] + 'px'; v['--r2'] = r[1] + 'px'; v['--r3'] = r[2] + 'px'; v['--font'] = Fonts.css(Fonts.keyOf(own.font || t.font)); return v;
 }
 export function dress(el, id, own) { const n = now(); for (const [k, v] of Object.entries(vars(id || n.style, id ? own : n))) el.style.setProperty(k, v); el.style.setProperty('--cardw', WIDTH[n.card] + 'px'); el.dataset.bg = id ? own?.bg || themeOf(id).bg : n.bg; el.classList.add('themed'); return el; }
+export function paint(el) { const { '--font': _, ...v } = vars(now().style, now()); for (const k in v) el.style.setProperty(k, v[k]); } // the colours and corners alone
 export function undress(el) { for (const k of [...el.style]) if (k.startsWith('--')) el.style.removeProperty(k); el.classList.remove('themed'); delete el.dataset.bg; }

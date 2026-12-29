@@ -1,0 +1,16 @@
+// A piece of code in the chat: the name of its language, a button that copies it, and colours for words, texts, numbers and remarks. Builds elements only.
+import { h, icon, toast } from './ui.js';
+const W = s => new Set(s.split(' ')), WORDS = W('abstract and as assert async await begin bool boolean break case catch char class const constexpr continue def default del delete do double elif else end enum except export extends extern false final finally float fn for foreach from func function global goto if implements import in include instanceof int interface internal is lambda let long loop match mod module mut namespace new nil nonlocal not null None nullptr or override package pass private protected pub public raise readonly return self short signed sizeof static string struct super switch template then this throw throws trait true True False try type typedef typeof undefined union unsigned until use using val var virtual void volatile when where while with yield SELECT FROM WHERE INSERT INTO VALUES UPDATE SET DELETE CREATE TABLE JOIN LEFT RIGHT INNER ON GROUP BY ORDER HAVING LIMIT AND OR NOT NULL AS DISTINCT echo fi done esac local');
+const HASH = W('python py bash sh shell zsh ruby rb yaml yml toml r perl makefile dockerfile ini conf powershell ps1'), DASH = W('sql lua haskell hs ada'), NAMES = { js: 'JavaScript', javascript: 'JavaScript', ts: 'TypeScript', typescript: 'TypeScript', py: 'Python', python: 'Python', cpp: 'C++', 'c++': 'C++', cs: 'C#', csharp: 'C#', html: 'HTML', css: 'CSS', json: 'JSON', sql: 'SQL', sh: 'Shell', bash: 'Bash', php: 'PHP', java: 'Java', c: 'C', go: 'Go', rust: 'Rust', kotlin: 'Kotlin', swift: 'Swift', yaml: 'YAML', xml: 'XML' };
+function colour(s, lang) {
+  if (!lang || /^(text|txt|plain|plaintext|output|md|markdown)$/.test(lang) || s.length > 20000) return [s];
+  const note = HASH.has(lang) ? '#[^\\n]*' : DASH.has(lang) ? '--[^\\n]*' : /^(html|xml|svg)$/.test(lang) ? '<!--[\\s\\S]*?-->' : '\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?(?:\\*\\/|$)', out = []; let at = 0;
+  for (const m of s.matchAll(new RegExp(`(${note})|("""[\\s\\S]*?(?:"""|$)|"(?:[^"\\\\\\n]|\\\\.)*"?|'(?:[^'\\\\\\n]|\\\\.)*'?|\`(?:[^\`\\\\]|\\\\.)*\`?)|\\b(\\d[\\w.]*)|([A-Za-z_$][\\w$]*)(?=(\\s*\\()?)`, 'g'))) {
+    const k = m[1] ? 'cn' : m[2] ? 'cs' : m[3] ? 'cd' : WORDS.has(m[4]) ? 'cw' : m[5] ? 'cf' : ''; if (!k) continue; if (m.index > at) out.push(s.slice(at, m.index)); out.push(h('span', { class: k }, m[0])); at = m.index + m[0].length;
+  }
+  out.push(s.slice(at)); return out;
+}
+async function copy(s) { try { await navigator.clipboard.writeText(s); return true; } catch { const t = h('textarea', { style: 'position:fixed;opacity:0' }); t.value = s; document.body.append(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch { /* not allowed */ } t.remove(); return ok; } }
+export function code(s, lang = '') {
+  lang = lang.toLowerCase(); return h('div', { class: 'codebox' }, h('div', { class: 'codehead' }, h('span', { translate: 'no' }, NAMES[lang] || lang || 'code'), h('button', { type: 'button', onclick: async () => toast(await copy(s) ? 'คัดลอกแล้ว' : 'คัดลอกไม่ได้ในมุมมองนี้') }, icon('copy', 16), h('span', null, 'คัดลอก'))), h('pre', null, h('code', null, colour(s, lang))));
+}

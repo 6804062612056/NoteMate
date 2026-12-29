@@ -1,7 +1,9 @@
 // State, undo history and storage. Every record is immutable: edits replace the object.
 import * as Sync from './sync.js';
-import { isPdf, drawPdf, dropped, phone, SIZES } from './pdfs.js';
+import * as Drive from './drive.js';
+import { isPdf, drawPdf, dropped, phone, SIZES, pace } from './pdfs.js';
 import * as Stickers from './stickers.js';
+import * as Keep from './keep.js';
 export const uid = p => p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 export const S = { folders: new Map(), notebooks: new Map(), pages: new Map(), recs: new Map(), decks: new Map(), elems: new Map(), settings: { finger: 'auto', bar: 'top', theme: 'auto', scroll: 'vertical', ai_side: 'right', ai_width: 350, motion: 'on', covers: 'page', sort: 'updated', home: null, summary_look: 'notes', summary_length: 'normal', summary_stickers: 'on', summary_web: 'on', summary_rules: '' } };
 export const app = { view: 'library', nb: null, page: 0, tabs: [], filter: { kind: 'all' } };
@@ -108,6 +110,14 @@ export function saveSettings(patch) {
   dirty.set('settings', { kind: 'settings', id: 'settings', obj: S.settings }); schedule(); emit('settings');
 }
 
+// The page each notebook was left at (js/places.js). It lies in the settings, so it follows the account, but it is no change that anybody made: nothing is told of it and nothing is drawn again.
+const setPlaces = o => { S.settings = { ...S.settings, places: o }; const d = dirty.get('settings'); dirty.set('settings', { kind: 'settings', id: 'settings', obj: S.settings, ...((!d || d.only) && { only: 'places' }) }); schedule(); };
+export const places = {
+  all: () => Object.entries(S.settings.places || {}),
+  put: (nb, o) => setPlaces(Object.fromEntries([...Object.entries(S.settings.places || {}).filter(([k]) => k !== nb), [nb, o]].sort((a, b) => b[1].at - a[1].at).slice(0, 200))),
+  del: nb => { if (S.settings.places?.[nb]) { const { [nb]: _, ...rest } = S.settings.places; setPlaces(rest); } },
+};
+
 // ---------- backend: IndexedDB (this device) ----------
 // With an account, every write also leaves a note in the outbox: what the account's copy was before the change (base) and its number (rev).
 const shared = ({ ai_width, ...s }) => s; // the panel's width depends on the screen, so it stays with the device
@@ -130,6 +140,7 @@ async function idbBackend(me = null) {
     meta: () => q('meta', 'readonly', s => s.getAll()),
     pages: async nb => (await q('pages', 'readonly', s => s.index('nb').getAll(nb))).map(r => unpackPage(r.data)),
     write: async d => {
+      if (d.only) { const r = await q('meta', 'readonly', s => s.get(d.id)); if (r) d = { ...d, obj: { ...r.obj, [d.only]: d.obj[d.only] } }; } // just this part, so that another tab's settings stay
       if (!me) return q(at(d.kind), 'readwrite', s => d.obj ? s.put(value(d), d.id) : s.delete(d.id));
       await many([at(d.kind), 'outbox', 'sync'], async (set, get) => {
         const o = await get('outbox', d.id), rev = o ? 0 : await get('sync', d.id) || 0, had = o || !(rev || d.kind === 'settings') ? null : plain(d.kind, await get(at(d.kind), d.id)), old = rev ? had : null;
@@ -141,6 +152,7 @@ async function idbBackend(me = null) {
     resend: ids => me && many(['assets', 'outbox'], async (set, get) => { for (const id of ids) if (!await get('outbox', 'asset:' + id) && await get('assets', id)) set('outbox', 'asset:' + id, { id: 'asset:' + id, kind: 'assets', n: 1 }); }),
     getAsset: async id => { const b = await self.asset(id); if (b || !me) return b; const got = await Sync.download(id), buf = await got.arrayBuffer(); await q('assets', 'readwrite', s => s.put({ type: got.type, buf, ...(got.name && { name: got.name }) }, id)); return got; },
     has: id => q('assets', 'readonly', s => s.count(id)),
+    keepAsset: async (id, b) => { const buf = await b.arrayBuffer(); await q('assets', 'readwrite', s => s.put({ type: b.type, buf }, id)); }, // a file that came from Drive, so it need not go there
     // what js/sync.js needs
     asset: async id => { const r = await q('assets', 'readonly', s => s.get(id)); return r && (r.name ? new File([r.buf], r.name, { type: r.type }) : new Blob([r.buf], { type: r.type })); },
     outbox: () => q('outbox', 'readonly', s => s.getAll()), count: () => q('outbox', 'readonly', s => s.count()), entry: id => q('outbox', 'readonly', s => s.get(id)),
@@ -284,12 +296,29 @@ function pdfPage(id, px) {
   const z = ORDER.find(z => px <= SIZES[z]) || 'l', at = ORDER.indexOf(z);
   for (const k of ORDER.slice(at)) { const e = shown.get(key(id, k)); if (!e?.cv) continue; if (lost(e)) { shown.delete(key(id, k)); continue; } e.used = performance.now(); return e.cv; }
   if (!shown.get(key(id, z)) && !(Date.now() - bad.get(id) < 15000)) loadPdf(id, z).then(() => emit('image', id), err => { if (err === dropped) return; bad.set(id, Date.now()); console.error('pdf', id, err); emit('image', id); setTimeout(() => emit('image', id), 16000); });
-  for (const k of ORDER.slice(0, at).reverse()) { const e = shown.get(key(id, k)); if (e?.cv && !lost(e)) { e.used = performance.now(); return e.cv; } } return null; // a softer one until the sharp one is ready
+  for (const k of ORDER.slice(0, at).reverse()) { const e = shown.get(key(id, k)); if (e?.cv && !lost(e)) { e.used = performance.now(); return e.cv; } } return z !== 's' ? softPage(id) : null; // a softer one until the sharp one is ready
+}
+// The file behind a page. A large one that is only in Drive is read piece by piece, so that the page in view need not wait for all of it, and is kept once all of it is here.
+const LARGE = 3e6;
+async function pdfFile(id) {
+  if (backend.has && !await backend.has(id) && Drive.ready()) try { const p = await Drive.parts(id); if (p?.size > LARGE) return { ...p, whole: b => backend.keepAsset(id, b), again: () => getAsset(id) }; } catch (e) { console.warn('pdf in parts', e.message); }
+  return getAsset(id);
+}
+// A page that was seen on this device before is shown from its picture until the real one is drawn.
+const softs = new Map(); // page -> { cv }
+function softPage(ref) {
+  const was = softs.get(ref); if (was) return was.cv; const e = { cv: null }; softs.set(ref, e); if (softs.size > 4) softs.delete(softs.keys().next().value);
+  Keep.pic(ref).then(b => b && createImageBitmap(b)).then(im => { if (!im || softs.get(ref) !== e) return; e.cv = im; emit('image', ref); }).catch(() => {}); return null;
+}
+const pictured = new Set();
+function keepPic(ref, cv) { // half a second later, when nothing else is being drawn
+  if (pictured.has(ref)) return; pictured.add(ref);
+  setTimeout(function later() { if (pace.busy()) return setTimeout(later, 500); if (!cv.width || lost({ cv })) return pictured.delete(ref); const k = Math.min(1, 1000 / cv.width), s = document.createElement('canvas'); s.width = Math.round(cv.width * k); s.height = Math.round(cv.height * k); s.getContext('2d').drawImage(cv, 0, 0, s.width, s.height); s.toBlob(b => { s.width = 0; if (b) Keep.putPic(ref, b); }, 'image/jpeg', .8); }, 500);
 }
 function loadPdf(id, size, must) {
   const k = key(id, size), was = shown.get(k); if (was && (was.cv || was.must || !must)) { was.used = performance.now(); return was.p; }
-  const e = { size, must, used: performance.now(), cv: null }; shown.set(k, e);
-  e.p = drawPdf(id, size, getAsset, must).catch(err => { if (!err?.memory) throw err; freeImages(); emit('memory'); return drawPdf(id, size, getAsset, must); }).then(cv => { e.cv = cv; e.used = performance.now(); bad.delete(id); trim(size, MANY[size] * 2); setTimeout(trim, phone ? 600 : 2000, size, MANY[size], 400); return cv; });
+  try { localStorage.cn_pdf = 1; } catch { /* no storage */ } const e = { size, must, used: performance.now(), cv: null }; shown.set(k, e);
+  e.p = drawPdf(id, size, pdfFile, must).catch(err => { if (!err?.memory) throw err; freeImages(); emit('memory'); return drawPdf(id, size, pdfFile, must); }).then(cv => { e.cv = cv; e.used = performance.now(); bad.delete(id); softs.delete(id); if (size !== 's') keepPic(id, cv); trim(size, MANY[size] * 2); setTimeout(trim, phone ? 600 : 2000, size, MANY[size], 400); return cv; });
   e.p.catch(() => { if (shown.get(k) === e) shown.delete(k); }); return e.p;
 }
 function trim(size, most, idle = 0) { // what the last painting used stays, even when that is many pages

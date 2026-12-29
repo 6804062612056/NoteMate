@@ -77,6 +77,11 @@ export async function putAsset(id, blob) {
   const at = folders.files && await attached(); if (at && await call(`${API}/${at}?fields=id,trashed`).then(r => r.json()).then(f => f.trashed, e => { if (e.code !== 'gone') throw e; return true; })) folders = {};
   for (let again = 0; ; again++) try { if (!(await go()).trashed) return; if (again) throw fail('error', 'the folder is in the trash'); folders = {}; } catch (e) { if (e.code !== 'gone' || again) throw e; folders = {}; }
 }
+// A large file to be read piece by piece: how long it is, and a way to read from one byte up to another. Null when it is not in Drive.
+export async function parts(id) {
+  const [f] = await list({ nmAsset: id }, 'id,size'); if (!f) return null;
+  return { size: +f.size, read: async (from, to) => { const r = await call(`${API}/${f.id}?alt=media`, { headers: { Range: `bytes=${from}-${to - 1}` } }); if (r.status !== 206) { r.body?.cancel().catch(() => {}); throw fail('error', 'no parts'); } return new Uint8Array(await r.arrayBuffer()); } };
+}
 export async function getAsset(id) { const [f] = await list({ nmAsset: id }); return f ? (await call(`${API}/${f.id}?alt=media`)).blob() : null; }
 
 // ---------- notebooks ----------

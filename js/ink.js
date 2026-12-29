@@ -146,6 +146,11 @@ export function layout(i) {
   l = { lines, lh, pad, h: Math.max(lines.length * lh + pad * 2, i.t === 'note' ? i.h || 160 : 0) };
   lays.set(i, l); return l;
 }
+// i.fit: the box ends where its words end, and grows with them up to the edge of the page, until its width is set by hand.
+export function fitText(i, pageW) {
+  if (!i.fit || i.t !== 'text' || i.align && i.align !== 'left') return i; mctx.font = fontOf(i);
+  const long = Math.max(...String(i.text).split('\n').map(s => mctx.measureText(s).width)), w = Math.min(Math.ceil(Math.max(long, i.size * .5) + i.size * .1), Math.max(160, pageW - i.x - 60, i.w)); return Math.abs(w - i.w) < 1 ? i : { ...i, w };
+}
 document.fonts?.addEventListener?.('loadingdone', () => { fontEpoch.n++; });
 export const fontEpoch = { n: 0 };
 export const relayout = items => items.forEach(i => { lays.delete(i); boxes.delete(i); });
@@ -240,22 +245,6 @@ export function markShape(i, r) {
   const o = outline({ t: 'shape', k: r.k, p: r.p }), l = r.k === 'line' ? o : r.k === 'ellipse' ? [...o, o[0]] : [...o, o[0]].flatMap(q => [q, q]); return { ...i, p: l.flatMap(q => [two(q[0]), two(q[1]), .5]) };
 }
 export const isLine = i => i.t === 'stroke' || i.t === 'shape' || i.t === 'tape';
-// A thin edge that follows the lines themselves: draw them wide, then clear all but the rim. Lines that cross share one edge.
-export function halo(c, items, gap, rim, color) {
-  c.save(); c.lineJoin = c.lineCap = 'round'; c.setLineDash([]); c.strokeStyle = c.fillStyle = color;
-  for (const g of [gap + rim, gap]) {
-    for (const i of items) {
-      const o = outline(i), closed = i.t === 'shape' && (i.k === 'poly' || i.k === 'ellipse');
-      c.lineWidth = (i.w || 0) * (i.t === 'stroke' && i.pen !== 'marker' ? (PENS[i.pen] || PENS.ball).k : 1) + g * 2;
-      c.beginPath(); o.forEach((q, k) => k ? c.lineTo(...q) : c.moveTo(...q)); if (o.length === 1) c.lineTo(...o[0]);
-      if (closed) { c.closePath(); c.fill(); }
-      if (i.t === 'shape' && i.k === 'arrow') { const [a, b] = [o.at(-2), o.at(-1)], t = Math.atan2(b[1] - a[1], b[0] - a[0]), r = 8 + i.w * 3; c.moveTo(b[0] - r * Math.cos(t - .5), b[1] - r * Math.sin(t - .5)); c.lineTo(...b); c.lineTo(b[0] - r * Math.cos(t + .5), b[1] - r * Math.sin(t + .5)); }
-      c.stroke();
-    }
-    c.globalCompositeOperation = 'destination-out';
-  }
-  c.restore();
-}
 export const isDark = p => p.paper.color === 'dark';
 export function drawPaper(c, p) {
   const { w, h } = p, dark = isDark(p), k = p.paper.kind;
@@ -271,9 +260,12 @@ export function drawPage(c, p, skip, clip) {
   for (const [n, i] of p.items.entries()) {
     if (skip?.has(i.id)) continue;
     if (clip) { const b = bounds(i); if (b.x > clip.X || b.y > clip.Y || b.x + b.w < clip.x || b.y + b.h < clip.y) continue; }
-    const l = i.t === 'stroke' && i.pen === 'marker' ? under(p.items, i, skip, n) : []; if (l.length) drawMarker(c, i, dark, l); else drawItem(c, i, dark);
+    drawNth(c, p, n, skip, dark);
   }
 }
+export function drawNth(c, p, n, skip, dark = isDark(p)) { const i = p.items[n], l = i.t === 'stroke' && i.pen === 'marker' ? under(p.items, i, skip, n) : []; if (l.length) drawMarker(c, i, dark, l); else drawItem(c, i, dark); }
+// A picture of a page that is painted bit by bit, so that no frame has to wait for all of it: here with its paper only.
+export function pageStart(p, scale) { const cv = pageCanvas({ ...p, items: [] }, scale); return { cv, c: cv.getContext('2d'), n: 0 }; }
 export function pageCanvas(p, scale, only) {
   const cv = document.createElement('canvas'); cv.width = Math.round(p.w * scale); cv.height = Math.round(p.h * scale);
   const c = cv.getContext('2d'); if (!c) { cv.width = 0; throw new Error('no memory for a page picture'); } c.scale(scale, scale);
@@ -294,10 +286,15 @@ export function hit(i, x, y, r = 6) {
   return closed && segDist(x, y, o.at(-1), o[0]) < R;
 }
 export const inLasso = (i, P) => { const o = samples(i); return o.filter(q => inPoly(q[0], q[1], P)).length > o.length * .5; };
+// What a loop picks: what lies in it for a good part. When that is nothing, the topmost thing it touches.
+export function inLoop(items, P) {
+  const inside = q => inPoly(q[0], q[1], P), got = items.filter(i => { const o = samples(i), n = o.filter(inside).length / o.length; return i.t === 'text' || i.t === 'stroke' ? n > .3 : n > .5; }); if (got.length) return got;
+  const n = P.length, x = P.reduce((s, q) => s + q[0], 0) / n, y = P.reduce((s, q) => s + q[1], 0) / n, i = items.findLast(i => samples(i).some(inside) || hit(i, x, y)); return i ? [i] : [];
+}
 export function eraseAt(s, x, y, r, mk) { // cut a stroke where the eraser passes
   const R = r + s.w / 2, dense = [];
   for (let k = 0; k < s.p.length; k += 3) {
-    if (k) { const [a, b, q] = s.p.slice(k - 3, k), d = Math.hypot(s.p[k] - a, s.p[k + 1] - b), n = Math.floor(d / 4); for (let j = 1; j < n; j++) dense.push(a + (s.p[k] - a) * j / n, b + (s.p[k + 1] - b) * j / n, q); }
+    if (k) { const [a, b, q] = s.p.slice(k - 3, k), d = Math.hypot(s.p[k] - a, s.p[k + 1] - b), n = R < 8 ? Math.hypot(s.p[k] - x, s.p[k + 1] - y) < R + d ? Math.ceil(d / R * 2) : 1 : Math.floor(d / 4); for (let j = 1; j < n; j++) dense.push(a + (s.p[k] - a) * j / n, b + (s.p[k + 1] - b) * j / n, q); }
     dense.push(s.p[k], s.p[k + 1], s.p[k + 2]);
   }
   const out = []; let cur = [];
@@ -348,11 +345,22 @@ function quadOf(P, C) {
   return Q.includes(null) ? null : Q;
 }
 // After a line has become a shape the pen still holds it. A line keeps its start and its end goes with the pen; any other shape grows and turns about its middle. (ax, ay): where the pen was then.
-export function bend(r, ax, ay, x, y) {
-  if (r.k === 'line') { const [sx, sy] = r.p, g = Math.abs(Math.atan2(y - sy, x - sx)) * 180 / Math.PI; return { k: 'line', p: g < 3 || g > 177 ? [sx, sy, x, sy] : Math.abs(g - 90) < 3 ? [sx, sy, sx, y] : [sx, sy, x, y] }; }
+export function bend(r, ax, ay, x, y, near = 3) { // near: how many degrees off level or upright still count as that
+  if (r.k === 'line') { const [sx, sy] = r.p, g = Math.abs(Math.atan2(y - sy, x - sx)) * 180 / Math.PI; return { k: 'line', p: g < near || g > 180 - near ? [sx, sy, x, sy] : Math.abs(g - 90) < near ? [sx, sy, sx, y] : [sx, sy, x, y] }; }
   const o = outline({ t: 'shape', ...r }), xs = o.map(q => q[0]), ys = o.map(q => q[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2, k = Math.max(.1, Math.hypot(x - cx, y - cy) / Math.max(1, Math.hypot(ax - cx, ay - cy))), R = Math.PI / 2;
   let a = Math.atan2(y - cy, x - cx) - Math.atan2(ay - cy, ax - cx); const n = Math.round(a / R) * R; if (Math.abs(a - n) < .14) a = n; // stays straight until it is clearly turned
   const c = Math.cos(a) * k, s = Math.sin(a) * k, p = []; for (let i = 0; i < r.p.length; i += 2) { const u = r.p[i] - cx, v = r.p[i + 1] - cy; p.push(cx + u * c - v * s, cy + u * s + v * c); } return { k: r.k, p };
+}
+// The straight line that a drawn one stands for: level at its height, upright at its place across, or slanted when it was clearly drawn so. Null for a dot.
+// The height is an average in which the beginning counts most, as that is where the pen was aimed: the first fifth makes nearly two thirds of it, the second half a thirteenth.
+const START = 5;
+export function level(p) {
+  let L = 0, mx = 0, my = 0, xx = 0, yy = 0, xy = 0; const S = []; for (let i = 3; i < p.length; i += 3) { const l = Math.hypot(p[i] - p[i - 3], p[i + 1] - p[i - 2]), x = (p[i] + p[i - 3]) / 2, y = (p[i + 1] + p[i - 2]) / 2; S.push([l, x, y, p[i] - p[i - 3], p[i + 1] - p[i - 2]]); L += l; mx += l * x; my += l * y; } // by length, so that where the pen was slow does not count more
+  if (L < 6) return null; mx /= L; my /= L; for (const [l, x, y, w, h] of S) { xx += l * ((x - mx) ** 2 + w * w / 12); yy += l * ((y - my) ** 2 + h * h / 12); xy += l * ((x - mx) * (y - my) + w * h / 12); }
+  const t = Math.atan2(2 * xy, xx - yy) / 2, g = Math.abs(t) * 180 / Math.PI, a = g < 20 ? 0 : g > 70 ? Math.PI / 2 : t, c = Math.cos(a), s = Math.sin(a); let lo = Infinity, hi = -Infinity;
+  if (a !== t) { let at = 0, W = 0, wx = 0, wy = 0; for (const [l, x, y, w, h] of S) { const n = Math.ceil(l / L * 40) || 1; for (let k = 0; k < n; k++) { const f = (k + .5) / n, e = l / n * Math.exp(-START * (at + l * f) / L); W += e; wx += e * (x + w * (f - .5)); wy += e * (y + h * (f - .5)); } at += l; } if (a) mx = wx / W; else my = wy / W; }
+  for (let i = 0; i < p.length; i += 3) { const u = (p[i] - mx) * c + (p[i + 1] - my) * s; lo = Math.min(lo, u); hi = Math.max(hi, u); } if (hi - lo < 4) return null;
+  return { k: 'line', p: [mx + lo * c, my + lo * s, mx + hi * c, my + hi * s] };
 }
 const offLoop = (P, Q) => Math.sqrt(P.reduce((s, p) => s + Math.min(...Q.map((q, i) => segDist(...p, q, Q[(i + 1) % Q.length]))) ** 2, 0) / P.length); // how far the drawn line is from a shape, on average
 export function recognize(p) {
