@@ -1,6 +1,6 @@
 // The writing surface: scrolling pages, pencil and touch input, selection.
 import { S, app, put, tx, uid, undo, redo, on, emit, putAsset, loadImage, image, freeImages } from './store.js';
-import { phone } from './pdfs.js';
+import { phone, pace } from './pdfs.js';
 import * as K from './ink.js';
 import * as Fonts from './fonts.js';
 import { h, $, btn, toast, menu, popover } from './ui.js';
@@ -13,16 +13,19 @@ export const colorsOf = kind => { const l = S.settings['colors_' + kind]; return
 export const TOOLS = { hand: 'เลื่อน', ball: 'ปากกาลูกลื่น', fountain: 'ปากกาหมึกซึม', brush: 'พู่กัน', marker: 'ไฮไลต์', eraser: 'ยางลบ', lasso: 'เลือก', shape: 'รูปทรง', text: 'ข้อความ', tape: 'เทปปิดคำตอบ', ask: 'วงถาม AI', laser: 'เลเซอร์' };
 export const PENS = ['fountain', 'ball', 'brush'];
 // Three sizes on the bar for each kind of tool. The three pens share theirs, and one colour: both belong to the bar, not to a pen. l: the sizes, i: the one in use
-export const WIDTHS = { pen: [2.5, 4, 7], marker: [16, 26, 42], eraser: [14, 26, 60], shape: [2, 3, 6], text: [20, 26, 40], tape: [28, 40, 64] };
+export const WIDTHS = { pen: [2.5, 4, 7], marker: [16, 26, 42], eraser: [8, 16, 28], shape: [2, 3, 6], text: [20, 26, 40], tape: [28, 40, 64] };
+// How far the size slider goes
+export const ends = n => { const k = kindOf(n), [a, , b] = WIDTHS[k]; return k === 'pen' ? [.5, 20] : k === 'eraser' ? [4, 40] : [a / 2, b * 2]; };
 export const kindOf = n => PENS.includes(n) ? 'pen' : n, sizesOf = n => T.sizes[kindOf(n)];
 export const T = {
   sizes: Object.fromEntries(Object.entries(WIDTHS).map(([k, l]) => [k, { l, i: 1 }])),
+  fine: true, // the eraser has the small sizes of 6.4. Sizes kept before that are of the old, large scale and are let go
   tool: 'fountain', last: 'fountain', pen: 'fountain', // pen: the one behind the pen button of the bar
-  ball: { c: '#2447f9', w: 4 }, fountain: { c: '#2447f9', w: 4 }, brush: { c: '#2447f9', w: 4 }, marker: { c: '#ffe44d', w: 26 },
-  eraser: { w: 26, mode: 'stroke' }, lasso: {}, shape: { c: '#16181f', w: 3, k: 'rect', fill: null, dash: false },
+  ball: { c: '#2447f9', w: 4 }, fountain: { c: '#2447f9', w: 4 }, brush: { c: '#2447f9', w: 4 }, marker: { c: '#ffe44d', w: 26, straight: false }, // straight: what is drawn follows the hand, and becomes one straight line when the pen is lifted
+  eraser: { w: 16, mode: 'stroke' }, lasso: {}, shape: { c: '#16181f', w: 3, k: 'rect', fill: null, dash: false },
   text: { c: '#16181f', w: 26, font: 'sans', b: false, u: false, align: 'left' }, tape: { c: '#f2a900', w: 40 }, laser: { c: '#ff2b2b' }, ask: { auto: false }, hand: {},
 };
-try { const t = JSON.parse(localStorage.cn_tools || '{}'); for (const k in t) if (T[k] && typeof T[k] === 'object') Object.assign(T[k], t[k]); if (PENS.includes(t.pen)) T.tool = T.last = T.pen = t.pen; inkOf(T[T.pen].c); for (const k in T.sizes) { const s = T.sizes[k], n = k === 'pen' ? 'fountain' : k, near = !t.sizes && t[n]?.w ? s.l.reduce((b, v, i) => Math.abs(v - t[n].w) < Math.abs(s.l[b] - t[n].w) ? i : b, 0) : s.i; setSize(n, near, s.l[near]); } } catch { }
+try { const t = JSON.parse(localStorage.cn_tools || '{}'); if (!t.fine) { delete t.eraser?.w; delete t.sizes?.eraser; } for (const k in t) if (T[k] && typeof T[k] === 'object') Object.assign(T[k], t[k]); if (PENS.includes(t.pen)) T.tool = T.last = T.pen = t.pen; inkOf(T[T.pen].c); for (const k in T.sizes) { const s = T.sizes[k], n = k === 'pen' ? 'fountain' : k, near = !t.sizes && t[n]?.w ? s.l.reduce((b, v, i) => Math.abs(v - t[n].w) < Math.abs(s.l[b] - t[n].w) ? i : b, 0) : s.i; setSize(n, near, s.l[near]); } } catch { }
 // Size number i on the bar becomes w and is the one in use.
 export function setSize(n, i, w) { const k = kindOf(n), s = T.sizes[k]; T.sizes[k] = { l: s.l.map((v, j) => j === i ? w : v), i }; for (const x of k === 'pen' ? PENS : [k]) T[x] = { ...T[x], w }; }
 function inkOf(c) { for (const x of PENS) T[x] = { ...T[x], c }; } // the one colour of the pens
@@ -42,7 +45,7 @@ export function putTools({ tools = {}, sizes, pick }) { commitText(); for (const
 export function tune(name, opts) { if (!TOOLS[name]) throw new Error('ไม่รู้จักเครื่องมือ ' + name); adjust(name, opts); keepTools(); }
 
 const GAP = 26, V = { x: 0, y: 0, z: 1 };
-let base, live, bc, lc, box, W = 0, H = 0, D = 1, moving = false, tops = [], xs = [], anim = null, maxW = 1000, need = true, liveNeed = false, settle = 0, penSeen = false, penAt = 0;
+let told = true, base, live, bc, lc, box, W = 0, H = 0, D = 1, moving = false, tops = [], xs = [], anim = null, maxW = 1000, need = true, liveNeed = false, settle = 0, penSeen = false, penAt = 0;
 export let sel = null; // {pid, ids:Set}
 const HOLD = 1000, FADE = 300; let typeNow = null, clip = null, act = null, xf = null, textEd = null, laser = [], hover = null;
 export const nbOf = () => S.notebooks.get(app.nb);
@@ -54,8 +57,8 @@ export function mount(el) {
   addEventListener('pagehide', keepText); document.addEventListener('visibilitychange', () => document.hidden && keepText());
   box = el; base = h('canvas'); live = h('canvas', { class: 'live' }); el.append(base, live);
   bc = base.getContext('2d', phone ? {} : { alpha: false }); lc = live.getContext('2d', { desynchronized: !phone }); // on a phone neither may turn black: see phone in pdfs.js
-  for (const c of [base, live]) c.addEventListener('contextrestored', redraw); const again = () => { if (document.hidden) return; for (const [k, b] of bmp) if (b.cv.getContext('2d')?.isContextLost?.()) bmp.delete(k); redraw(); }; document.addEventListener('visibilitychange', again); addEventListener('pageshow', again);
-  new ResizeObserver(() => { const r = el.getBoundingClientRect(); if (!r.width) return; const first = !W, was = W; W = r.width; H = r.height; D = Math.min(devicePixelRatio || 1, 2.5); for (const c of [base, live]) { const w = Math.round(W * D), h = Math.round(H * D); if (c.width !== w) c.width = w; if (c.height !== h) c.height = h; } if (side() && xs.length) { const o = V.x - xs[app.page]; relayoutPages(); V.x = xs[app.page] + o; } const wide = (side() ? curPage()?.w || maxW : maxW) * V.z; if (first || V.fit || (wide <= was && wide > W)) fit(); clampV(); moved(); draw(); }).observe(el);
+  for (const c of [base, live]) c.addEventListener('contextrestored', redraw); const again = () => { if (document.hidden) return; for (const [k, b] of bmp) if (b.cv?.getContext('2d')?.isContextLost?.()) bmp.delete(k); redraw(); }; document.addEventListener('visibilitychange', again); addEventListener('pageshow', again);
+  new ResizeObserver(() => { const r = el.getBoundingClientRect(); if (!r.width) return; const first = !W, was = W; W = r.width; H = r.height; D = Math.min(devicePixelRatio || 1, 2.5); for (const c of [base, live]) { const w = Math.round(W * D), h = Math.round(H * D); if (c.width !== w) { c.width = w; bare = false; } if (c.height !== h) c.height = h; } if (side() && xs.length) { const o = V.x - xs[app.page], ran = !!anim; if (ran) anim = null; relayoutPages(); V.x = xs[app.page] + o; if (ran && !V.fit) V.x = midX(app.page); } /* the places of the pages follow the width, so a glide to an old place would end many pages away */ const wide = (side() ? curPage()?.w || maxW : maxW) * V.z; if (first || V.fit || (wide <= was && wide > W)) fit(); clampV(); moved(); draw(); }).observe(el);
   on('settings', () => { if (flat !== S.settings.scroll && app.view === 'editor' && W) openView(app.page); });
   live.addEventListener('pointerdown', down); live.addEventListener('pointermove', move); live.addEventListener('pointerup', up); live.addEventListener('pointercancel', cancel);
   live.addEventListener('pointerleave', () => { hover = null; liveNeed = true; });
@@ -64,7 +67,7 @@ export function mount(el) {
   addEventListener('contextmenu', e => { if (panAt?.right || performance.now() - rightAt < 100) e.preventDefault(); }); // the drag may end outside the page, and Windows opens the menu there
   live.addEventListener('wheel', wheel, { passive: false });
   on('change', ({ kind, id }) => { if (app.view !== 'editor') return; if (kind !== 'folders') { if (sel) { const p = S.pages.get(sel.pid); if (!p || ![...sel.ids].some(i => p.items.some(x => x.id === i))) select(null); else placeBar(); } relayoutPages(); redraw(); } });
-  on('image', id => { for (const [k, b] of bmp) if (b.p.bg === id || b.p.items.some(i => i.src === id)) drop(k, b); redraw(); });
+  on('image', id => { for (const [k, b] of bmp) if (b.p.bg === id || b.p.items.some(i => i.src === id)) renew(b); redraw(); });
   on('memory', () => { for (const [k, b] of bmp) drop(k, b); });
   document.fonts?.addEventListener?.('loadingdone', () => { S.pages.forEach(p => K.relayout(p.items)); for (const [k, b] of bmp) drop(k, b); redraw(); });
   requestAnimationFrame(loop);
@@ -98,7 +101,8 @@ function clampV() {
   const vw = W / V.z, vh = H / V.z, m = 80 / V.z;
   if (side()) {
     const p = curPage(), l = xs.length - 1, over = 140 / V.z, e = 14 / V.z; if (!p) return;
-    V.x = Math.max(Math.min(xs[0], midX(0)) - over, Math.min(Math.max(xs[l] + (pageAt(l)?.w || 1000) - vw, midX(l)) + over, V.x));
+    if (p.w * V.z > W && !anim) { const m = (pinch?.on ? W * .35 : 30) / V.z; V.x = Math.max(xs[app.page] - m, Math.min(xs[app.page] + p.w - vw + m, V.x)); } // zoomed in, the page in view is the only one: its edge never leads to the next
+    else V.x = Math.max(Math.min(xs[0], midX(0)) - over, Math.min(Math.max(xs[l] + (pageAt(l)?.w || 1000) - vw, midX(l)) + over, V.x));
     V.y = vh > p.h + e * 2 && !textEd ? (p.h - vh) / 2 : Math.max(-e, Math.min(Math.max(-e, p.h - vh + m + (textEd ? vh * .6 : 0)), V.y)); return;
   }
   V.x = vw > maxW + 48 / V.z ? (maxW - vw) / 2 : Math.max(-24 / V.z, Math.min(maxW - vw + 24 / V.z, V.x));
@@ -107,16 +111,15 @@ function clampV() {
 function pan(dx, dy) { V.x -= dx / V.z; V.y -= dy / V.z; clampV(); moved(); }
 export function zoomAt(z, sx = W / 2, sy = H / 2) { z = Math.max(.2, Math.min(6, z)); const x = V.x + sx / V.z, y = V.y + sy / V.z; V.z = z; V.x = x - sx / z; V.y = y - sy / z; V.fit = false; clampV(); moved(); }
 function moved() {
-  moving = true; need = liveNeed = true; clearTimeout(settle); settle = setTimeout(() => { moving = false; need = true; if (side() && !pts.size && !anim) snap(app.page); }, 140);
+  moving = true; need = liveNeed = true; clearTimeout(settle); settle = setTimeout(() => { moving = false; need = true; if (side() && !pts.size && !anim) snap(app.page); }, pts.size ? 400 : 140); // painting everything sharp takes long, so a finger that only pauses does not start it
   if (!side()) { const mid = V.y + H / V.z * .4; let i = 0; while (i < tops.length - 1 && tops[i + 1] <= mid) i++; app.page = i; }
-  else if (!anim && !panAt && !pinch) app.page = column(V.x + W / V.z / 2); emit('view'); placeBar(); placeText();
+  else if (!anim && !panAt && !pinch) app.page = column(V.x + W / V.z / 2); told = false; placeBar(); placeText(); // fingers move more often than the screen is painted, so the rest of the app hears of it once a frame, in loop
 }
 const column = x => { let i = 0; while (i < xs.length - 1 && (xs[i] + (pageAt(i)?.w || 1000) + xs[i + 1]) / 2 <= x) i++; return i; };
-// After a sideways drag: turn the page, or settle back on the one in view.
+// After a sideways drag: turn the page, or settle back on the one in view. A page wider than the screen is only moved about, and is turned with the buttons or keys.
 function snap(from, dx = 0, vx = 0) {
   const p = pageAt(from); if (!p) return; const z = V.z, vw = W / z, m = 30 / z; let i = from;
   if (p.w * z <= W) { if (dx < -W * .16 || vx < -6) i++; else if (dx > W * .16 || vx > 6) i--; }
-  else if (V.x + vw > xs[i] + p.w + W * .12 / z) i++; else if (V.x < xs[i] - W * .12 / z) i--;
   i = Math.max(0, Math.min(xs.length - 1, i)); const q = pageAt(i); if (!q) return;
   const zw = V.fit ? whole(q) : least(q); if (V.z < zw * .995 || (V.fit && Math.abs(V.z - zw) > .001)) { // smaller than the whole page springs back to it
     app.page = i; V.fit = Math.abs(zw - whole(q)) < .001; emit('view'); anim = { x: midX(i, zw), y: q.h * zw > H ? -14 / zw : (q.h - H / zw) / 2, z: zw }; if (matchMedia('(prefers-reduced-motion:reduce)').matches) land(); return;
@@ -129,12 +132,34 @@ function land() { if (!anim) return; if (anim.z) V.z = anim.z; V.x = anim.x; if 
 export const redraw = () => { need = liveNeed = true; };
 
 // ---------- painting ----------
-const bmp = new Map(); // page id -> {p, cv}: soft copies used while the view moves
-const drop = (k, b) => { b.cv.width = 0; bmp.delete(k); };
-function soft(p) {
-  let b = bmp.get(p.id); if (b?.p === p) { bmp.delete(p.id); bmp.set(p.id, b); return b.cv; } if (b) drop(p.id, b);
-  b = { p, cv: K.pageCanvas(p, Math.min(1.5, (phone ? 1250 : 1900) / Math.max(p.w, p.h))) }; bmp.set(p.id, b);
-  if (bmp.size > (phone ? 3 : 7)) drop(...bmp.entries().next().value); return b.cv;
+// page id -> { p, cv, next, todo, wrong }: soft copies used while the view moves. next: the one being painted, a little in each frame. todo: it has to be painted (again).
+// wrong: cv shows things that are no longer on the page, so it is not shown.
+const bmp = new Map(), MOST = phone ? 3 : 7;
+const free = x => { if (x?.cv) x.cv.width = 0; }, drop = (k, b) => { free(b); free(b.next); bmp.delete(k); }, renew = b => { free(b.next); b.next = null; b.todo = true; };
+const same = (a, b) => a.w === b.w && a.h === b.h && a.bg === b.bg && (a.paper === b.paper || JSON.stringify(a.paper) === JSON.stringify(b.paper)), grew = (a, b) => same(a, b) && b.items.length >= a.items.length && a.items.every((x, i) => x === b.items[i]);
+function copyOf(p) {
+  let b = bmp.get(p.id); if (b) bmp.delete(p.id); else b = { p, cv: null, next: null, todo: true, wrong: false }; bmp.set(p.id, b);
+  if (b.p !== p) { // what was only added is painted over what is there
+    if (b.cv && !b.todo && grew(b.p, p)) { const c = b.cv.getContext('2d'); for (let n = b.p.items.length; n < p.items.length; n++) K.drawNth(c, p, n); } else { if (!(b.next && grew(b.p, p))) renew(b); b.wrong = true; } b.p = p;
+  }
+  for (const [k, o] of bmp) { if (bmp.size <= MOST) break; if (o !== b) drop(k, o); } return b;
+}
+// Goes on with a copy until the time is up. True when it is whole.
+function work(b, until) {
+  if (!b.todo) return true; const { p } = b; b.next ||= K.pageStart(p, Math.min(1.5, (phone ? 1250 : 1900) / Math.max(p.w, p.h))); const x = b.next;
+  while (x.n < p.items.length) { if (performance.now() > until) return false; K.drawNth(x.c, p, x.n++); }
+  free(b); b.cv = x.cv; b.next = null; b.todo = b.wrong = false; return true;
+}
+pace.busy = () => moving;
+let sharp = new Set(), busyAt = 0, trouble = 0; // sharp: the pages that were painted in full last. They must not lose anything when the view starts to move, so their copies are finished at once
+const soft = p => { const b = bmp.get(p.id); return b?.p === p && b.cv && !b.wrong ? b.cv : null; }, coming = p => !!bmp.get(p.id)?.next;
+function copies() {
+  const now = performance.now(); if (now < trouble) return;
+  try {
+    if (moving) { const until = now + 4; for (const [p] of visible()) { const b = copyOf(p); work(b, sharp.has(p.id) && (!b.cv || b.wrong) ? Infinity : until); } return; }
+    if (act || pts.size || need || textEd || xf) { busyAt = now; return; } if (now - busyAt < 350) return; // while nothing happens: this page and the ones next to it, so that they are there when they are turned to
+    for (const i of phone ? [app.page, app.page + 1] : [app.page, app.page + 1, app.page - 1, app.page + 2]) { const p = pageAt(i); if (p && !work(copyOf(p), now + 5)) return; }
+  } catch (e) { trouble = now + 3000; for (const [k, b] of bmp) drop(k, b); console.warn('copies', e); } // no memory: pages are drawn straight onto the screen
 }
 export const thumb = (p, w) => K.pageCanvas(p, w / p.w);
 const toPage = (c, p, i) => c.setTransform(V.z * D, 0, 0, V.z * D, (xs[i] - V.x) * V.z * D, (tops[i] - V.y) * V.z * D);
@@ -142,20 +167,23 @@ const visible = () => { const n = nbOf(), o = []; n?.pages.forEach((id, i) => { 
 let desk = '#e5e6ea';
 export const setDesk = c => { desk = c; redraw(); };
 function paint() {
+  if (!moving) sharp = new Set(visible().map(([p]) => p.id));
   bc.setTransform(1, 0, 0, 1, 0, 0); bc.fillStyle = desk; bc.fillRect(0, 0, base.width, base.height);
   for (const [p, i] of visible()) {
     toPage(bc, p, i); bc.fillStyle = 'rgba(20,22,30,.16)'; bc.fillRect(2, 3, p.w, p.h);
     bc.save(); bc.beginPath(); bc.rect(0, 0, p.w, p.h); bc.clip();
     const skip = crop?.pid === p.id ? new Set([crop.it.id]) : xf && sel?.pid === p.id ? sel.ids : act?.cut && act.pid === p.id ? act.cut : textEd?.id && textEd.pid === p.id ? new Set([textEd.id]) : null;
-    let cv = null; if (moving && !skip) try { cv = soft(p); } catch { /* no memory: drawn straight onto the screen */ }
-    if (cv) bc.drawImage(cv, 0, 0, p.w, p.h);
+    let cv = null; if (moving && !skip) cv = soft(p);
+    if (cv) bc.drawImage(cv, 0, 0, p.w, p.h); else if (moving && !skip && coming(p)) K.drawPaper(bc, p); // a page that just comes in shows its paper or PDF first, and the writing a few frames later
     else { const x = V.x - xs[i], y = V.y - tops[i]; K.drawPage(bc, p, skip, { x, y, X: x + W / V.z, Y: y + H / V.z }); }
     if (act?.pid === p.id && act.extra) for (const it of act.extra.values()) for (const s of it) K.drawItem(bc, s, K.isDark(p));
     bc.restore();
     if (p.mark) { bc.fillStyle = '#e0312f'; bc.beginPath(); bc.moveTo(p.w - 70, 0); bc.lineTo(p.w - 70, 58); bc.lineTo(p.w - 54, 44); bc.lineTo(p.w - 38, 58); bc.lineTo(p.w - 38, 0); bc.fill(); }
   }
 }
+let bare = false; // nothing is on the upper canvas, so there is nothing to wipe
 function paintLive() {
+  const none = !act?.item && !act?.lasso && !crop && !sel && !laser.length && !(hover && T.tool === 'eraser'); if (none && bare) return; bare = none;
   lc.setTransform(1, 0, 0, 1, 0, 0); lc.clearRect(0, 0, live.width, live.height);
   const at = pid => { const i = nbOf()?.pages.indexOf(pid), p = S.pages.get(pid); if (!p || i < 0) return null; toPage(lc, p, i); return p; };
   if (act?.item) { const p = at(act.pid); if (p) { lc.save(); lc.beginPath(); lc.rect(0, 0, p.w, p.h); lc.clip(); const it = act.item; if (it.t === 'stroke') { lc.fillStyle = lc.strokeStyle = it.c; if (it.pen === 'marker') { lc.globalAlpha = .5; K.fillMarker(lc, it, !act.snapped); const l = K.under(p.items, { ...it }); if (l.length) K.leaveOut(lc, l); } else K.fillStroke(lc, it, true); } else K.drawItem(lc, it, false); lc.restore(); } }
@@ -164,9 +192,8 @@ function paintLive() {
   else if (sel) {
     const p = at(sel.pid); if (p) {
       const items = p.items.filter(i => sel.ids.has(i.id)), show = xf ? items.map(i => K.transform(i, xf)) : items;
-      const lines = show.filter(K.isLine), rest = show.filter(i => !K.isLine(i)); K.halo(lc, lines, 3 / V.z, 1.5 / V.z, '#2447f9'); // lines get an edge that follows them, the rest a box
       if (xf) for (const i of show) K.drawItem(lc, i, K.isDark(p));
-      const b = K.union(show), m = 8 / V.z, r = 7 / V.z; lc.strokeStyle = '#2447f9'; lc.lineWidth = 1.6 / V.z; lc.setLineDash([6 / V.z, 4 / V.z]); if (rest.length) { const e = K.union(rest); lc.strokeRect(e.x - m, e.y - m, e.w + m * 2, e.h + m * 2); } lc.setLineDash([]);
+      const b = K.union(show), m = 8 / V.z, r = 7 / V.z; lc.strokeStyle = '#2447f9'; lc.lineWidth = 1.6 / V.z; lc.setLineDash([6 / V.z, 4 / V.z]); lc.strokeRect(b.x - m, b.y - m, b.w + m * 2, b.h + m * 2); lc.setLineDash([]); // one box around all that is picked
       lc.fillStyle = '#fff'; for (const q of handles(b)) { lc.beginPath(); lc.arc(q.x, q.y, r, 0, 7); lc.fill(); lc.stroke(); }
     }
   }
@@ -191,7 +218,7 @@ function loop() {
     } else if (anim) { const k = .24, dx = anim.x - V.x, dy = anim.y == null ? 0 : anim.y - V.y; if (Math.hypot(dx, dy) * V.z < 1) land(); else { V.x += dx * k; V.y += dy * k; moved(); } }
     if (vel) { pan(vel.x, vel.y); vel.x *= .94; vel.y *= .94; if (Math.hypot(vel.x, vel.y) < .4) vel = null; }
     edge(); if (crop && !S.pages.get(crop.pid)?.items.includes(crop.it)) endCrop(); // undone or changed meanwhile
-    draw();
+    if (!told) { told = true; emit('view'); } copies(); draw();
   }
 }
 
@@ -306,7 +333,7 @@ export function editText(it, pid) {
   ta.style.cssText = `width:${it.w}px;padding:${pad}px;font:${it.b ? 700 : 400} ${it.size}px/1.5 ${Fonts.css(it.font)};text-decoration:${it.u ? 'underline' : 'none'};color:${it.c};text-align:${it.align || 'left'};background:${it.t === 'note' ? it.bg : 'transparent'}`;
   box.append(ta); ta.oninput = () => { grow(); saveSoon(); }; ta.onblur = () => setTimeout(() => textEd?.ta === ta && document.activeElement !== ta && !document.activeElement?.closest('.pop') && commitText(), 120); // choosing a font or a size in a panel belongs to the typing
   ta.onkeydown = e => { if (e.key === 'Escape') commitText(); e.stopPropagation(); };
-  textEd.bar = textBar(); grow(); placeText(); ta.focus({ preventScroll: true }); redraw(); emit('tool');
+  textEd.bar = textBar(); textEd.grip = grip(); textEd.end = widthGrip(); grow(); ta.focus({ preventScroll: true }); redraw(); emit('tool');
   if (matchMedia('(pointer:coarse)').matches) { const i = nbOf().pages.indexOf(pid), y = (tops[i] + it.y - V.y) * V.z; if (y > H * .35) pan(0, H * .25 - y); } // keep the line above the keyboard
 }
 // The style of the box being typed in, else the one the next box gets. The bar shows it.
@@ -322,8 +349,29 @@ function textBar() { // beside the box: what is needed while typing. The rest is
   b.append(...colorsOf('pen').slice(0, 5).map(c => h('button', { type: 'button', class: 'dot', style: `--c:${c}`, 'aria-label': 'สี ' + c, onclick: () => styleText({ c }) })), btn('done', 'เสร็จ', () => commitText()));
   b.addEventListener('pointerdown', e => e.preventDefault()); b.addEventListener('mousedown', e => e.preventDefault()); box.append(b); return b;
 }
-function grow() { const { ta, it } = textEd; ta.style.height = '0'; ta.style.height = Math.max(ta.scrollHeight, it.t === 'note' ? it.h || 160 : 0) + 'px'; }
-function placeText() { if (!textEd) return; const { it, pid, ta } = textEd, p = S.pages.get(pid), i = nbOf()?.pages.indexOf(pid); if (!p || i < 0) return; ta.style.transform = `translate(${(xs[i] + it.x - V.x) * V.z}px,${(tops[i] + it.y - V.y) * V.z}px) scale(${V.z}) rotate(${it.rot || 0}rad)`; }
+const EDGE = 20; // how far around the box, in pixels of the screen, its edge can be taken hold of
+function grip() { // a ring behind the box: dragging the edge moves the box while it is being typed in
+  const g = h('div', { id: 'textedge' }); let from = null;
+  g.addEventListener('mousedown', e => e.preventDefault());
+  g.addEventListener('pointerdown', e => { e.preventDefault(); if (!textEd) return; g.setPointerCapture(e.pointerId); from = { x: e.clientX, y: e.clientY, ix: textEd.it.x, iy: textEd.it.y }; });
+  g.addEventListener('pointermove', e => {
+    const t = textEd, p = t && S.pages.get(t.pid); if (!from || !p) return; if (!from.on && Math.hypot(e.clientX - from.x, e.clientY - from.y) < 4) return; from.on = true; if (e.pointerType === 'pen') penAt = performance.now();
+    t.it = { ...t.it, x: within(from.ix + (e.clientX - from.x) / V.z, 0, p.w - 40), y: within(from.iy + (e.clientY - from.y) / V.z, 0, p.h - t.it.size) }; placeText();
+  });
+  for (const n of ['pointerup', 'pointercancel']) g.addEventListener(n, () => { if (from?.on && textEd) saveSoon(); from = null; }); textEd.ta.before(g); return g;
+}
+function widthGrip() { // the right edge: where the words go on to the next line. When it lies outside the screen the handle waits at the edge of the screen
+  const g = h('div', { id: 'textend' }); let from = null; g.addEventListener('mousedown', e => e.preventDefault());
+  const along = e => { const t = textEd.it, r = t.rot || 0, i = nbOf().pages.indexOf(textEd.pid), q = local(e); return (V.x + q.x / V.z - xs[i] - t.x) * Math.cos(r) + (V.y + q.y / V.z - tops[i] - t.y) * Math.sin(r); };
+  g.addEventListener('pointerdown', e => { e.preventDefault(); if (!textEd) return; g.setPointerCapture(e.pointerId); from = { x: e.clientX, y: e.clientY, off: textEd.far ? 0 : textEd.it.w - along(e) }; });
+  g.addEventListener('pointermove', e => {
+    const t = textEd, p = t && S.pages.get(t.pid); if (!from || !p) return; if (!from.on && Math.hypot(e.clientX - from.x, e.clientY - from.y) < 4) return; from.on = true; if (e.pointerType === 'pen') penAt = performance.now();
+    const least = Math.max(40, t.it.size * 2); t.it = { ...t.it, fit: undefined, w: within(along(e) + from.off, least, Math.max(least, p.w - t.it.x)) }; t.ta.style.width = t.it.w + 'px'; grow();
+  });
+  for (const n of ['pointerup', 'pointercancel']) g.addEventListener(n, () => { if (from?.on && textEd) saveSoon(); from = null; }); textEd.ta.after(g); return g;
+}
+function grow() { const { ta, pid } = textEd, set = textEd.it, now = K.fitText({ ...set, text: ta.value }, S.pages.get(pid)?.w || 0); if (now.w !== set.w) { textEd.it = { ...set, w: now.w }; ta.style.width = now.w + 'px'; } const it = textEd.it; ta.style.height = '0'; ta.style.height = Math.max(ta.scrollHeight, it.t === 'note' ? it.h || 160 : 0) + 'px'; placeText(); }
+function placeText() { if (!textEd) return; const { it, pid, ta, grip: g, end } = textEd, p = S.pages.get(pid), i = nbOf()?.pages.indexOf(pid); if (!p || i < 0) return; g.style.cssText = `width:${ta.offsetWidth * V.z + EDGE * 2}px;height:${ta.offsetHeight * V.z + EDGE * 2}px;transform:translate(${(xs[i] + it.x - V.x) * V.z}px,${(tops[i] + it.y - V.y) * V.z}px) rotate(${it.rot || 0}rad) translate(-${EDGE}px,-${EDGE}px)`; { const w = ta.offsetWidth * V.z, room = W - (xs[i] + it.x - V.x) * V.z - 28; textEd.far = !it.rot && w > room && room > 0; end.style.cssText = `height:${ta.offsetHeight * V.z + 8}px;transform:translate(${(xs[i] + it.x - V.x) * V.z}px,${(tops[i] + it.y - V.y) * V.z}px) rotate(${it.rot || 0}rad) translate(${textEd.far ? room : w}px,-4px)`; } ta.style.transform = `translate(${(xs[i] + it.x - V.x) * V.z}px,${(tops[i] + it.y - V.y) * V.z}px) scale(${V.z}) rotate(${it.rot || 0}rad)`; }
 // The page gets the words while they are being typed, so closing the app in the middle loses nothing. All saves of one box are one step to undo.
 let textTimer = 0;
 const saveSoon = () => { clearTimeout(textTimer); textTimer = setTimeout(keepText, 400); };
@@ -337,7 +385,7 @@ export function keepText(last) {
   tx('ข้อความ', () => setItems(t.pid, !text && !blank ? p.items.filter(i => i.id !== t.id) : there ? p.items.map(i => i.id === t.id ? it : i) : [...p.items, it]), t.step);
 }
 export function commitText() {
-  if (!textEd) return; keepText(true); const { ta, bar: tb } = textEd; textEd = null; tb.remove(); ta.remove(); scrollTo(0, 0); clampV(); redraw(); emit('tool');
+  if (!textEd) return; keepText(true); const { ta, bar: tb, grip: g, end } = textEd; textEd = null; tb.remove(); g.remove(); end.remove(); ta.remove(); scrollTo(0, 0); clampV(); redraw(); emit('tool');
 }
 
 // ---------- pointers ----------
@@ -355,16 +403,16 @@ function down(e) {
   if (e.pointerType === 'pen') { penAt = performance.now(); if (!penSeen) { penSeen = true; emit('pen'); } }
   if (e.pointerType === 'touch' && ((act && act.pen) || performance.now() - penAt < 350)) return; // resting palm
   if (e.pointerType === 'pen') rest();
-  const typed = !!textEd; commitText(); vel = null; land(); const q = local(e); try { live.setPointerCapture(e.pointerId); } catch { }
+  const typed = !!textEd, picked = T.tool === 'text' && !!sel; commitText(); vel = null; land(); const q = local(e); try { live.setPointerCapture(e.pointerId); } catch { }
   pts.set(e.pointerId, { ...q, type: e.pointerType });
   const touches = [...pts.values()].filter(p => p.type === 'touch');
   if (touches.length === 1) tap = { t: performance.now(), n: 1, d: 0 }; else if (tap && touches.length > 1) tap.n = Math.max(tap.n, touches.length);
   if (touches.length >= 2) { if (act && !act.pen) abort(); panAt = null; const [a, b] = touches; pinch = { crop: !!crop && !!cropHit({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }), d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, sx: (a.x + b.x) / 2, z: V.z, from: app.page }; return; }
   const drags = e.button === 1 || rightOf(e); // the wheel button and the right button of a mouse move the page, whatever tool is held
   if (crop && !drags) { const k = cropHit(q); if (k) { act = { id: e.pointerId, pid: crop.pid, pen: e.pointerType === 'pen', crop: k, q0: q, p0: cropAt(q), f0: crop.f, F0: crop.F }; placeBar(); } else endCrop(true); return; }
-  const held = e.pointerType === 'touch' && T.tool === 'lasso' && onSel(q); // a finger moves what is selected, also when fingers otherwise scroll
+  const held = e.pointerType === 'touch' && (T.tool === 'lasso' || T.tool === 'text') && onSel(q); // a finger moves what is selected, also when fingers otherwise scroll
   if (T.tool === 'hand' || !draws(e) && !held || drags) { panAt = { ...q, t: performance.now(), sx: q.x, sy: q.y, from: app.page, right: rightOf(e) }; return; }
-  begin(e, q); if (act) act.typed = typed;
+  begin(e, q); if (act) { act.typed = typed; act.picked = picked; }
 }
 // The pencil comes down while fingers or the palm lie on the screen: from here they are only resting, until they are lifted.
 function rest() {
@@ -375,18 +423,21 @@ function onSel(q) { if (!sel || !selected().length) return null; const b = K.uni
 const press = e => e.pointerType === 'pen' ? Math.max(.08, e.pressure || .5) : null;
 function begin(e, q) {
   const w = world(q); if (!w) return; const { p, x, y } = w, o = T[T.tool]; act = { id: e.pointerId, pid: p.id, pen: e.pointerType === 'pen', sx: x, sy: y, q0: q };
-  if (sel && T.tool === 'lasso') {
+  if (sel && (T.tool === 'lasso' || T.tool === 'text')) {
     const g = onSel(q); if (g) { act = { ...act, pid: sel.pid, ...g }; xf = {}; redraw(); placeBar(); return; }
   }
-  if (x < 0 || y < 0 || x > p.w || y > p.h) { act = null; if (T.tool === 'lasso') select(null); panAt = { ...q, t: performance.now(), sx: q.x, sy: q.y, from: app.page }; return; }
-  if (['ball', 'fountain', 'brush', 'marker'].includes(T.tool)) { act.f = { x, y, rx: x, ry: y, v: 0, vx: 0, vy: 0, t: e.timeStamp }; act.item = { t: 'stroke', ink: 2, pen: T.tool, c: o.c, w: o.w / K.widen(T.tool), p: [x, y, press(e) ?? .5].map(K.two) }; holdTimer(); }
+  if (x < 0 || y < 0 || x > p.w || y > p.h) { act = null; if (sel) select(null); panAt = { ...q, t: performance.now(), sx: q.x, sy: q.y, from: app.page }; return; }
+  if (['ball', 'fountain', 'brush', 'marker'].includes(T.tool)) { act.f = { x, y, rx: x, ry: y, v: 0, vx: 0, vy: 0, t: e.timeStamp }; act.item = { t: 'stroke', ink: 2, pen: T.tool, c: o.c, w: o.w / K.widen(T.tool), p: [x, y, press(e) ?? .5].map(K.two) }; if (T.tool === 'marker' && o.straight) act.rule = true; else holdTimer(); }
   else if (T.tool === 'shape') act.item = { t: 'shape', k: o.k === 'triangle' || o.k === 'rect' ? 'poly' : o.k, c: o.c, w: o.w, fill: o.fill, dash: o.dash, p: [x, y, x, y] };
   else if (T.tool === 'tape') act.item = { t: 'tape', c: o.c, w: o.w, p: [x, y, x + 1, y] };
-  else if (T.tool === 'eraser') { act.cut = new Set(); act.extra = new Map(); erase(x, y); }
+  else if (T.tool === 'eraser') { act.cut = new Set(); act.extra = new Map(); act.at = [x, y]; erase(x, y); }
   else if (T.tool === 'lasso' || T.tool === 'ask') { select(null); act.lasso = [[x, y]]; }
+  else if (T.tool === 'text') { select(null); act.word = wordsAt(p, x, y); } // a tap types in it, a drag moves it
   else if (T.tool === 'laser') laser.push(act.ray = { pid: p.id, p: [[x, y]], end: 0 });
   liveNeed = true;
 }
+// The text box whose words are at a place. Boxes reach far to the right of short words, so the empty part does not count.
+const wordsAt = (p, x, y) => { const m = 8 / V.z; return p.items.findLast(i => { if (i.t !== 'text' && i.t !== 'note') return false; const b = K.union([i]); return x > b.x - m && y > b.y - m && x < b.x + b.w + m && y < b.y + b.h + m; }); };
 function move(e) {
   const q = local(e); if (e.pointerType !== 'touch') { hover = q; if (T.tool === 'eraser') liveNeed = true; }
   const o = pts.get(e.pointerId); if (!o) return; let px = q.x - o.x, py = q.y - o.y; o.x = q.x; o.y = q.y; if (tap) tap.d += Math.hypot(px, py);
@@ -403,6 +454,7 @@ function move(e) {
 function drag(e, q, shift) {
   if (act.crop) return cropDrag(act, q);
   const { x, y } = world(q, act.pid), a = act;
+  if (a.word && !a.grab) { if (Math.hypot(q.x - a.q0.x, q.y - a.q0.y) < 8) return; select([a.word.id], a.pid); a.grab = 'move'; a.b = K.union([a.word]); xf = {}; redraw(); }
   if (a.grab) {
     const b = a.b, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     a.q = q; if (a.grab === 'move') xf = { dx: x - a.sx, dy: y - a.sy };
@@ -421,12 +473,14 @@ function drag(e, q, shift) {
     if (shift && k !== 'line' && k !== 'arrow') { const m = Math.max(Math.abs(dx), Math.abs(dy)); dx = Math.sign(dx) * m; dy = Math.sign(dy) * m; }
     a.item = { ...a.item, p: shapePts(k, a.sx, a.sy, a.sx + dx, a.sy + dy) };
   } else if (a.item) { const flat = Math.abs(y - a.sy) < 18; a.item = { ...a.item, p: [a.sx, a.sy, x, flat ? a.sy : y] }; }
-  else if (a.cut) erase(x, y); else if (a.lasso) a.lasso.push([x, y]); else if (a.ray) a.ray.p.push([x, y]);
+  else if (a.cut) rub(x, y); else if (a.lasso) a.lasso.push([x, y]); else if (a.ray) a.ray.p.push([x, y]);
 }
 export const shapePts = (k, x, y, X, Y) => k === 'rect' ? [x, y, X, y, X, Y, x, Y] : k === 'triangle' ? [(x + X) / 2, y, X, Y, x, Y] : k === 'ellipse' ? [(x + X) / 2, (y + Y) / 2, X, (y + Y) / 2, (x + X) / 2, Y] : [x, y, X, Y];
 let hold = 0;
 const shaped = (i, r) => i.pen === 'marker' ? K.markShape(i, r) : i.t === 'shape' ? { ...i, p: r.p } : { t: 'shape', k: r.k, c: i.c, w: i.w * K.widen(i.pen), fill: null, p: r.p };
-function holdTimer() { clearTimeout(hold); hold = setTimeout(() => { const a = act; if (!a?.item || a.item.t !== 'stroke' || a.item.pen === 'marker' && a.item.p.length < 12) return; const r = K.recognize(a.item.p); if (!r) return; a.snapped = r; a.item = shaped(a.item, r); liveNeed = true; navigator.vibrate?.(8); }, 550); }
+function holdTimer() { clearTimeout(hold); if (act?.rule) return; hold = setTimeout(() => { const a = act; if (!a?.item || a.item.t !== 'stroke' || a.item.pen === 'marker' && a.item.p.length < 12) return; const r = K.recognize(a.item.p); if (!r) return; a.snapped = r; a.item = shaped(a.item, r); liveNeed = true; navigator.vibrate?.(8); }, 550); }
+// The way from the last point is rubbed too, so a small eraser moved fast skips nothing.
+function rub(x, y) { const [X, Y] = act.at, n = Math.max(1, Math.ceil(Math.hypot(x - X, y - Y) / Math.max(2, T.eraser.w / 2))); act.at = [x, y]; for (let k = 1; k <= n; k++) erase(X + (x - X) * k / n, Y + (y - Y) * k / n); }
 function erase(x, y) {
   const a = act, p = S.pages.get(a.pid), r = T.eraser.w / 2; let ch = false;
   for (const i of p.items) {
@@ -446,20 +500,21 @@ function up(e) {
   if (a.crop) return placeBar();
   // a closed loop ends where it began, so for loops look at how far the line ever went
   const still = a.lasso ? a.lasso.every(w => Math.hypot(w[0] - a.sx, w[1] - a.sy) * V.z < 8) : Math.hypot(q.x - a.q0.x, q.y - a.q0.y) < 6;
-  if (a.grab) { const t = xf; xf = null; need = true; if (t && (t.dx || t.dy || t.k || t.a)) { if (a.grab === 'move') dropSel(t); else mapSel('ปรับขนาด', i => K.transform(i, t)); } edgeAt = 0; if (side()) moved(); placeBar(); return; }
+  const type = it => inTouch(e, () => editText(it, p.id));
+  if (a.grab) { const t = xf; xf = null; need = true; if (T.tool === 'text' && a.grab === 'move' && still && !a.word) return type(selected()[0]); if (t && (t.dx || t.dy || t.k || t.a)) { if (a.grab === 'move') dropSel(t); else mapSel('ปรับขนาด', i => K.transform(i, t)); } edgeAt = 0; if (side()) moved(); placeBar(); return; }
   if (a.item) {
-    let it = a.item; if (it.t === 'stroke') { const f = a.f, n = it.p.length; if (!a.snapped && Math.hypot(f.rx - it.p[n - 3], f.ry - it.p[n - 2]) > .05) it = { ...it, p: [...it.p, K.two(f.rx), K.two(f.ry), it.p[n - 1]] }; if (it.p.length === 3) it.p.push(it.p[0] + .4, it.p[1] + .4, it.p[2]); } else if (still && !a.snapped) return it.t === 'tape' ? tapAt(q) : undefined;
+    let it = a.item; if (it.t === 'stroke') { const f = a.f, n = it.p.length; if (!a.snapped && Math.hypot(f.rx - it.p[n - 3], f.ry - it.p[n - 2]) > .05) it = { ...it, p: [...it.p, K.two(f.rx), K.two(f.ry), it.p[n - 1]] }; if (a.rule) { const r = K.level(it.p); if (r) it = shaped(it, r); } if (it.p.length === 3) it.p.push(it.p[0] + .4, it.p[1] + .4, it.p[2]); } else if (still && !a.snapped) return it.t === 'tape' ? tapAt(q) : undefined;
     tx(TOOLS[T.tool], () => setItems(a.pid, [...p.items, { ...it, id: uid('i') }]));
   } else if (a.cut) { if (a.cut.size) tx('ลบด้วยยางลบ', () => setItems(a.pid, p.items.flatMap(i => a.cut.has(i.id) ? a.extra.get(i.id) || [] : [i]))); }
   else if (a.lasso && T.tool === 'ask') { // the loop is only a gesture: nothing is written on the page
     if (!still && a.lasso.length > 3) { emit('circle', { page: p, loop: a.lasso }); if (!T.ask.auto) inTouch(e, () => emit('circled', { focus: e.pointerType !== 'pen' })); } else toast('วงรอบสิ่งที่อยากถาม');
   } else if (a.lasso) {
     if (still || a.lasso.length < 4) { const i = p.items.findLast(i => K.hit(i, a.sx, a.sy, 10 / V.z)); if (i) select([i.id], p.id); else if (clip) menuPaste(q); }
-    else select(p.items.filter(i => K.inLasso(i, a.lasso)).map(i => i.id), p.id);
+    else select(K.inLoop(p.items, a.lasso).map(i => i.id), p.id);
   } else if (T.tool === 'text') {
     if (a.typed) return; // this tap only closed the box that was being typed in
-    const i = p.items.findLast(i => (i.t === 'text' || i.t === 'note') && K.hit(i, a.sx, a.sy)); const go = it => inTouch(e, () => editText(it, p.id));
-    if (i) return go(i); const t = T.text; go({ t: 'text', x: a.sx, y: a.sy - t.w * .75, w: Math.max(160, p.w - a.sx - 60), text: '', size: t.w, c: t.c, font: t.font, b: t.b, u: t.u, align: t.align });
+    const i = a.word || p.items.findLast(i => (i.t === 'text' || i.t === 'note') && K.hit(i, a.sx, a.sy));
+    if (Math.hypot(q.x - a.q0.x, q.y - a.q0.y) > 16) return; if (i) return type(i); if (a.picked) return; const t = T.text; type({ t: 'text', x: a.sx, y: a.sy - t.w * .75, w: t.w * .6, fit: 1, text: '', size: t.w, c: t.c, font: t.font, b: t.b, u: t.u, align: t.align });
   }
 }
 function menuPaste(q) { const a = h('i', { style: `position:absolute;left:${q.x}px;top:${q.y}px` }); box.append(a); menu(a, [['paste', 'วาง', () => paste()]]); setTimeout(() => a.remove(), 50); }
@@ -467,6 +522,7 @@ function tapAt(q) { // finger tap: peel tape, or select with the lasso tool
   const w = world(q); if (!w) return; const i = w.p.items.findLast(i => i.t === 'tape' && K.hit(i, w.x, w.y));
   if (i) tx('เปิดเทป', () => setItems(w.p.id, w.p.items.map(x => x === i ? { ...i, open: !i.open } : x)));
   else if (T.tool === 'lasso') { const j = w.p.items.findLast(i => K.hit(i, w.x, w.y, 10 / V.z)); select(j ? [j.id] : null, w.p.id); }
+  else if (T.tool === 'text') { const j = wordsAt(w.p, w.x, w.y); select(j ? [j.id] : null, w.p.id); } // fingers scroll here: once it is picked, a finger moves it
 }
 function abort() { act = null; xf = null; clearTimeout(hold); redraw(); }
 function cancel(e) { pts.delete(e.pointerId); if (![...pts.values()].some(p => p.type === 'touch')) pinch = null; panAt = null; if (act?.id === e.pointerId) abort(); placeBar(); }

@@ -8,7 +8,7 @@ export function beside(els, x, y, rows) {
   let best = null, far = Infinity; for (const el of els) { const r = el.getBoundingClientRect(), dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom), d = Math.hypot(dx, dy * 1.5); if (d < far) { far = d; best = { el, after: rows ? y > r.top + r.height / 2 : x > r.left + r.width / 2 }; } } return best;
 }
 // item: selector of what can be dragged. over(el, x, y): called on each move, shows and returns the place. drop(el, place). lift(el): what is drawn under the pointer.
-export function sortable(box, { item, skip, over, drop, lift, clear, scroller = box }) {
+export function sortable(box, { item, skip, over, drop, lift, clear, scroller = box, edge }) {
   let from = null, timer = 0;
   const stop = () => { clearTimeout(timer); from = null; removeEventListener('pointermove', move, true); removeEventListener('pointerup', up, true); removeEventListener('pointercancel', cancel, true); removeEventListener('keydown', esc, true); };
   const start = () => {
@@ -18,7 +18,7 @@ export function sortable(box, { item, skip, over, drop, lift, clear, scroller = 
   };
   const look = () => { on.g.style.translate = `${on.x - on.dx}px ${on.y - on.dy}px`; clear?.(); on.place = over(on.el, on.x, on.y); };
   function tick() { // holding at the edge scrolls
-    if (!on || on.box !== box) return; const r = scroller.getBoundingClientRect(), m = 56, d = on.y < r.top + m ? -(r.top + m - on.y) : on.y > r.bottom - m ? on.y - r.bottom + m : 0; if (d && on.moved) { const was = scroller.scrollTop; scroller.scrollTop += Math.max(-16, Math.min(16, d * .3)); if (scroller.scrollTop !== was) look(); } requestAnimationFrame(tick);
+    if (!on || on.box !== box) return; if (on.moved && edge?.(on.x, on.y)) look(); const r = scroller.getBoundingClientRect(), m = 56, d = on.y < r.top + m ? -(r.top + m - on.y) : on.y > r.bottom - m ? on.y - r.bottom + m : 0; if (d && on.moved) { const was = scroller.scrollTop; scroller.scrollTop += Math.max(-16, Math.min(16, d * .3)); if (scroller.scrollTop !== was) look(); } requestAnimationFrame(tick);
   }
   const finish = place => { const o = on; if (!o) return stop(); on = null; stop(); clear?.(); o.g.remove(); o.el.classList.remove('lifted'); const eat = e => { e.stopPropagation(); e.preventDefault(); }; addEventListener('click', eat, { capture: true, once: true }); setTimeout(() => removeEventListener('click', eat, true), 60); if (place) drop(o.el, place); after.splice(0).forEach(f => f()); };
   const move = e => {

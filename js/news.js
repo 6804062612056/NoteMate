@@ -2,14 +2,48 @@
 // To keep the list short, a new x.0 takes in the small versions before it: 5.0 lists what 4.1, 4.2 and so on brought, those entries go, and with: '4.1–4.6' says which they were. Leave out what a later one undid. (1, 2 and 3 were called 13, 14 and 15 until 3.6.)
 // Each line: a few words that say what it is, a |, and a short sentence. en holds the same in English.
 export const NEWS = [
-  { v: '4.4', d: '2026-12-27', fix: ['ล็อกอินบน Android|หน้าต่างที่มีกากบาทปิดเองทุกครั้งหลังล็อกอิน สมุดไม่เปิดค้างในนั้น'],
-    en: { fix: ['Signing in on Android|The window with the X closes every time after signing in, and notebooks no longer open in it'] } },
-  { v: '4.3', d: '2026-12-27', fix: ['หน้าล็อกอิน|บอกเลขเวอร์ชันด้านล่าง'],
-    en: { fix: ['Sign-in page|Shows the version at the bottom'] } },
-  { v: '4.2', d: '2026-12-27', fix: ['ล็อกอินในแอปบน Android|หน้าต่าง Chrome ปิดเองเมื่อล็อกอินเสร็จ แล้วกลับเข้าแอป'],
-    en: { fix: ['Signing in from the app on Android|The Chrome window closes by itself and you are back in the app'] } },
-  { v: '4.1', d: '2026-12-27', fix: ['ล็อกอินในแอปบนหน้าจอโฮม|ล็อกอินด้วย Google เสร็จแล้วกลับเข้าแอป ไม่ค้างที่หน้าล็อกอิน'],
-    en: { fix: ['Signing in from the home screen app|After Google you are back in the app, no longer stuck on the sign-in page'] } },
+  { v: '7.0', d: '2026-12-29', with: '6.1–6.6', add: [
+    'ย้ายข้อความได้จากเครื่องมือข้อความ|กดที่ข้อความแล้วลากได้เลย แตะเฉย ๆ เพื่อแก้ ตอนพิมพ์อยู่ให้ลากที่ขอบบน ซ้าย หรือล่างของกรอบ',
+    'กำหนดได้ว่าข้อความจะตกบรรทัดตรงไหน|ตอนพิมพ์อยู่ ลากขีดที่ขอบขวาของกรอบเพื่อให้กรอบกว้างหรือแคบ',
+    'กรอบข้อความใหม่พอดีคำ|ขอบขวาอยู่ท้ายคำและขยายตามที่พิมพ์จนถึงขอบกระดาษ จนกว่าจะลากขอบขวากำหนดเอง',
+    'เลือกแล้วเห็นเป็นกรอบสี่เหลี่ยม|ลากวงอิสระรอบสิ่งที่ต้องการ พอปล่อยจะมีกรอบเดียวคลุมทั้งหมด และไม่ต้องวงให้มิดทั้งชิ้น',
+    'ยางลบเล็กลง|ขนาดเริ่มต้นทั้งสามเล็กลง และแถบเลื่อนไปได้ถึง 40 จากเดิม 120 จึงปรับขนาดเล็กได้ละเอียดขึ้น'],
+    en: { add: [
+      'Move words with the Text tool|Press on them and drag. A tap still edits. While typing, drag the top, left or bottom edge of the box',
+      'Choose where a line of text breaks|While typing, drag the bar on the right edge to make the box wider or narrower',
+      'A new text box fits its words|Its right edge ends where the words end and grows as you type, up to the edge of the page, until you drag it yourself',
+      'What you select gets one box|Draw a loop around what you want. When you let go, one box holds all of it, and the loop need not cover everything',
+      'A smaller eraser|All three sizes start smaller, and the slider ends at 40 instead of 120, so small sizes are easier to set'] } },
+  { v: '6.0', d: '2026-12-28', with: '5.1–5.9', add: [
+    'แชต AI จัดรูปแบบเหมือน Claude|สูตรคณิตแบบในหนังสือ หัวข้อ ตารางที่พอดีกับแถบ AI คำที่เน้นสี และกล่องโค้ดที่มีสีกับปุ่มคัดลอก',
+    'เปิด AI แล้วอยู่ล่างสุด|แผง AI เปิดมาที่ข้อความล่าสุดเสมอ',
+    'มือเผลอปัดแล้วไม่หลุด|ปัดตรงที่ไม่มีอะไรให้เลื่อนจะไม่มีผล ย้อนกลับจากในสมุดต้องทำสองครั้ง และถ้าหลุดออกไป เปิดใหม่ภายใน 15 นาทีจะกลับมาที่สมุดเดิม',
+    'ไฮไลต์เส้นตรงตามมือ|ตอนลากเส้นตามมือ พอยกปากกาจะเป็นเส้นตรงที่ความสูงของช่วงที่เริ่มลาก',
+    'เลขหน้าเล็กลงและไม่บังหน้ากระดาษ|แสดงแค่ครู่เดียวตอนเปลี่ยนหน้า และไม่บอกเปอร์เซ็นต์ซูมแล้ว'],
+  fix: ['เลื่อนหน้าลื่นขึ้น|หน้าที่มีลายมือหรือ PDF เยอะไม่ทำให้จอสะดุดตอนเลื่อน', 'คีย์บอร์ดบน iPad|ไม่ขึ้นแล้วลงเองหลังวงถาม AI และไม่เด้งขึ้นมาเองหลังส่งรูป', 'กด AI ตอนเลื่อนหน้าแล้วหน้าเด้งไปไกล|อยู่ที่หน้าเดิม'],
+    en: { add: [
+      'Chat answers look like those of Claude|Formulas as in a book, headings, tables that fit the panel, highlighted words, and code in colour with a copy button',
+      'AI opens at the end|The AI panel always opens at the newest message',
+      'A brush of the hand no longer closes the app|A swipe where nothing scrolls does nothing, going back from a notebook takes two swipes, and within 15 minutes the app opens at the same notebook again',
+      'Straight highlights follow your hand|The line becomes straight when you lift the pen, at the height where you began',
+      'A smaller page number that keeps out of the way|It shows for a moment when the page changes, without the zoom'],
+    fix: ['Smoother scrolling|Pages full of writing or from a PDF no longer hold up the screen', 'The keyboard on iPad|It no longer comes and goes after circling for AI, or comes up by itself after sending a picture', 'Pages jumped far when AI was opened while turning|It stays at the page'] } },
+  { v: '5.0', d: '2026-12-28', with: '4.1–4.9', add: [
+    'ไฮไลต์เส้นตรงเสมอ|แตะไฮไลต์ซ้ำเพื่อเปิดหรือปิด',
+    'เรียงสีบนแถบ|กดสีค้างไว้แล้วลากไปวางตำแหน่งใหม่',
+    'แถบเครื่องมืออยู่ตรงกลาง|สีโชว์ทีละ 4 สี เลื่อนเพื่อดูสีอื่น และสลับที่ยางลบกับไฮไลต์',
+    'เปิดสมุดที่หน้าล่าสุด|ปิดแอปแล้วเข้าใหม่ สมุดแต่ละเล่มเปิดที่หน้าที่ค้างไว้ และตามไปเครื่องอื่นด้วย',
+    'เปิดไฟล์เร็วขึ้น|PDF ที่เคยเปิดในเครื่องนี้มีภาพขึ้นทันที ส่วนไฟล์ใหญ่ที่เปิดครั้งแรกจะโหลดหน้าที่ดูอยู่ก่อน',
+    'AI ใช้สีตามธีม|ปุ่มและแผง AI ในสมุดเปลี่ยนสีตามธีมที่เลือก'],
+  fix: ['แชตเลื่อนเองตอนอ่าน|คำตอบ AI ต่อลงด้านล่างโดยบรรทัดที่อ่านอยู่กับที่ แตะ "ไปล่างสุด" เพื่อดูส่วนใหม่', 'ซูมอยู่แล้วหน้าเปลี่ยนเอง|เลื่อนถึงริมหน้าจะหยุดที่หน้าเดิม เปลี่ยนหน้าด้วยปุ่มข้างเลขหน้า', 'คีย์บอร์ดบน iPad|แตะตรงไหนของช่องข้อความ AI ก็พิมพ์ได้', 'ล็อกอินในแอปบนหน้าจอโฮม|ล็อกอินด้วย Google เสร็จแล้วกลับเข้าแอป บน Android หน้าต่างที่มีกากบาทปิดเอง', 'หน้าล็อกอิน|บอกเลขเวอร์ชันด้านล่าง'],
+    en: { add: [
+      'Always straight highlighter|Tap the highlighter again to turn it on or off',
+      'Order of the colours|Hold a colour on the bar and drag it to a new place',
+      'The tool bar is in the middle|Four colours show at a time, scroll for the others. The eraser and the highlighter changed places',
+      'Notebooks open where you left them|After closing the app, each notebook opens at the page you were on, on your other devices too',
+      'Files open faster|A PDF that was opened on this device before shows a picture at once, and a large new one loads the page you look at first',
+      'AI in the colours of your theme|The AI button and panel beside a notebook follow the theme you chose'],
+    fix: ['The chat moving while you read|Answers of the AI grow downwards and the line you read stays. Tap "Go to the end" for the newest part', 'Pages turning while zoomed in|At the edge the page now stays. Turn it with the buttons beside the page number', 'The keyboard on iPad|Tap anywhere in the AI message box to type', 'Signing in from the home screen app|After Google you are back in the app, and on Android the window with the X closes by itself', 'Sign-in page|Shows the version at the bottom'] } },
   { v: '4.0', d: '2026-12-27', with: '3.1–3.11', add: [
     'ใช้บน iPhone|ทุกหน้าจัดใหม่ให้พอดีจอเล็ก ปุ่มใหญ่กดง่าย แชต AI เต็มจอ',
     'ภาษาอังกฤษ|เปลี่ยนเมนูและปุ่มเป็น English ได้ในธีมและหน้าตา หรือที่หน้าล็อกอิน',
